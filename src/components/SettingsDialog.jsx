@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
-import { ArchiveRestore, Cat, DatabaseBackup, FileArchive, Feather, FolderOpen, FolderSync, HardDrive, History, Info, AppDownload, CircleCheck, Palette, Presentation, RefreshCw, Settings, Sparkles, X } from '../icons'
+import { ArchiveRestore, Cat, DatabaseBackup, FileArchive, Feather, FolderOpen, FolderSync, HardDrive, History, Info, AppDownload, CircleCheck, MessageSquareQuote, Palette, Presentation, RefreshCw, Settings, Sparkles, X } from '../icons'
 import { useDialogKeys } from '../useDialogKeys'
 import { DeviceLinkedDriveNote, StoragePanel } from './StorageDialog'
 import { THEMES, themeClasses } from '../themes'
 import { APP_VERSION, RELEASES } from '../version'
 import { DOC_STYLES } from '../docStyles'
+import AiPromptSettings from './AiPromptSettings'
 
 export const REPO_URL = 'https://github.com/the-stranded-alien/readme'
 
@@ -14,6 +15,7 @@ const SECTIONS = [
   { id: 'pet', label: 'Pet', icon: Cat },
   { id: 'presentation', label: 'Presentation', icon: Presentation },
   { id: 'features', label: 'Features', icon: Sparkles },
+  { id: 'ai', label: 'AI prompts', icon: MessageSquareQuote },
   { id: 'storage', label: 'Storage', icon: HardDrive },
   { id: 'app', label: 'App', icon: AppDownload },
   { id: 'versions', label: 'Versions', icon: History },
@@ -159,6 +161,7 @@ export default function SettingsDialog({
   initialSection = 'workspace', settings, onChange, fileCount,
   onBackup, onRestore, onExportZip, appInstall, density, onDensity, highContrast, onHighContrast,
   appearanceExtra, workspaceExtra, presentationExtra, petExtra, onClose,
+  aiPrompts = [], onAiPromptsChange,
 }) {
   const [section, setSection] = useState(SECTIONS.some(item => item.id === initialSection) ? initialSection : 'workspace')
   const closeRef = useRef(null)
@@ -248,6 +251,12 @@ export default function SettingsDialog({
                   checked={settings.lite}
                   onChange={value => onChange('lite', value)}
                 />
+              </>
+            )}
+            {section === 'ai' && (
+              <>
+                <h3>AI prompts</h3>
+                <AiPromptSettings prompts={aiPrompts} onChange={onAiPromptsChange} />
               </>
             )}
             {section === 'storage' && (

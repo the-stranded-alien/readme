@@ -5,9 +5,17 @@
  * fine; skip small fixes), newest first, keeping every version. `show` (optional) is a command-palette
  * id for the “Show me” button in the What's new card. See Guidelines.md.
  */
-export const APP_VERSION = '4.1'
+export const APP_VERSION = '4.2'
 
 export const RELEASES = [
+  {
+    version: '4.2',
+    date: '2026-12-02',
+    notes: [
+      'Added an AI prompt library in Settings → AI prompts. Edit the built-in writing, editing, summary and review prompts, or create reusable prompts for each action.',
+      'Prompts are stored with workspace data and included in backups; they sync when workspace-data sync is enabled. Choose them when writing, editing, summarizing or reviewing.',
+    ],
+  },
   {
     version: '4.1',
     date: '2026-12-02',

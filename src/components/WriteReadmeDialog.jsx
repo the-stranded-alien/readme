@@ -33,20 +33,24 @@ const WRITING_OPTIONS = {
 const DEFAULT_OPTIONS = { length: 'medium', tone: 'neutral', audience: 'general', documentType: 'auto' }
 
 /** Write a new Markdown document or revise the currently open one. */
-export default function WriteReadmeDialog({ withAi, aiHidden, document, folders = [], initialMode = 'write', onGenerate, onClose }) {
+export default function WriteReadmeDialog({ withAi, aiHidden, document, folders = [], aiPrompts = [], initialMode = 'write', onGenerate, onClose }) {
   const [mode, setMode] = useState(initialMode === 'edit' && document && withAi ? 'edit' : 'write')
   const [prompt, setPrompt] = useState('')
   const [folder, setFolder] = useState('')
   const [fileName, setFileName] = useState('README.md')
   const [options, setOptions] = useState(DEFAULT_OPTIONS)
+  const [promptId, setPromptId] = useState('')
   const inputRef = useRef(null)
   const canEdit = Boolean(document && withAi)
+  const promptAction = mode === 'edit' ? 'edit' : 'write'
+  const availablePrompts = aiPrompts.filter(item => item.action === promptAction)
+  const selectedPrompt = availablePrompts.find(item => item.id === promptId) || availablePrompts[0]
   useDialogKeys(onClose, { focus: () => inputRef.current?.focus() })
 
   const submit = event => {
     event.preventDefault()
     if (mode === 'write' && (!prompt.trim() || !fileName.trim())) return
-    onGenerate({ mode, prompt: prompt.trim(), options, folder, fileName })
+    onGenerate({ mode, prompt: prompt.trim(), options, customInstructions: selectedPrompt?.instructions || '', folder, fileName })
     onClose()
   }
   const updateOption = (key, value) => setOptions(current => ({ ...current, [key]: value }))
@@ -69,6 +73,11 @@ export default function WriteReadmeDialog({ withAi, aiHidden, document, folders 
               <button type="button" role="tab" aria-selected={mode === 'write'} className={mode === 'write' ? 'is-active' : ''} onClick={() => setMode('write')}>Write new</button>
               <button type="button" role="tab" aria-selected={mode === 'edit'} className={mode === 'edit' ? 'is-active' : ''} onClick={() => canEdit && setMode('edit')} disabled={!canEdit} title={!withAi ? 'On-device AI writing is unavailable or turned off.' : undefined}>Edit current</button>
             </div>}
+            {withAi && selectedPrompt && <label className="write-readme-prompt-pick">
+              <span>AI prompt</span>
+              <PickerDropdown value={selectedPrompt.id} options={availablePrompts.map(item => ({ value: item.id, label: item.name }))} onChange={setPromptId} label="AI prompt" className="write-readme-picker" />
+              <small>Manage prompts in Settings → AI prompts.</small>
+            </label>}
             <label className="templates-field">
               <span>{mode === 'edit' ? 'What would you like changed? (optional)' : 'What should the document cover?'}</span>
               <textarea

@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url'
 import App from '../App.jsx'
 import DashboardDialog from '../components/DashboardDialog.jsx'
 import WriteReadmeDialog from '../components/WriteReadmeDialog.jsx'
+import AiPromptSettings from '../components/AiPromptSettings.jsx'
+import { DEFAULT_AI_PROMPTS, normalizeAiPrompts } from '../aiPrompts.js'
 import { healthIssues } from '../dashboardHealth.js'
 import { decodeWorkspaceSyncData, encodeWorkspaceSyncData, mergeWorkspaceSyncData } from '../workspaceSyncData.js'
 import { APP_VERSION } from '../version.js'
@@ -118,23 +120,26 @@ describe('advanced browser features', () => {
     const base = {
       dashboards: [{ id: 'project', title: 'Project', createdAt: 1 }],
       dailyNotes: [{ id: 'old-note', text: 'Keep this', createdAt: 1 }],
-      annotations: [], customTemplates: [], emptyFolders: ['Archive'],
+      annotations: [], customTemplates: [], aiPrompts: [], emptyFolders: ['Archive'],
       readingBookmarks: { docA: { progress: 10 }, docB: { progress: 20 } }, sectionBookmarks: {}, itemOrder: {},
     }
     const local = {
       ...base,
       dashboards: [{ id: 'project', title: 'Renamed project', createdAt: 1, updatedAt: 20 }],
       dailyNotes: [{ id: 'local-note', text: 'From this device', createdAt: 30 }],
+      aiPrompts: [{ id: 'local-prompt', action: 'write', name: 'Local', instructions: 'Local prompt', updatedAt: 20 }],
       emptyFolders: [], readingBookmarks: { docA: { progress: 25 } },
     }
     const remote = {
       ...base,
       dailyNotes: [...base.dailyNotes, { id: 'remote-note', text: 'From another device', createdAt: 40 }],
+      aiPrompts: [{ id: 'remote-prompt', action: 'edit', name: 'Remote', instructions: 'Remote prompt', updatedAt: 30 }],
       emptyFolders: ['Archive', 'Drafts'], readingBookmarks: { docA: { progress: 10 }, docB: { progress: 20 } },
     }
     const merged = mergeWorkspaceSyncData(local, remote, base)
     expect(merged.dashboards[0].title).toBe('Renamed project')
     expect(merged.dailyNotes.map(note => note.id)).toEqual(expect.arrayContaining(['local-note', 'remote-note']))
+    expect(merged.aiPrompts.map(prompt => prompt.id)).toEqual(expect.arrayContaining(['local-prompt', 'remote-prompt']))
     expect(merged.emptyFolders).toEqual(['Drafts'])
     expect(merged.readingBookmarks).toEqual({ docA: { progress: 25 } })
   })
@@ -936,11 +941,13 @@ describe('advanced browser features', () => {
   it('backs up and reads back files, settings and history', async () => {
     const { createBackup, readBackup } = await import('../backup.js')
     localStorage.setItem('readme-theme', 'sepia')
+    localStorage.setItem('readme-ai-prompts', JSON.stringify([{ id: 'custom-writing', action: 'write', name: 'My prompt', instructions: 'Use active voice.' }]))
     await addSnapshot('w1', { content: 'old text', reason: 'Manual snapshot' })
     const blob = await createBackup({ files: [{ id: 'w1', name: 'notes/Plan.md', content: '# Plan', pinned: true, color: 'green' }], activeId: 'w1' })
     const backup = await readBackup(blob)
     expect(backup.files).toEqual([{ id: 'w1', name: 'notes/Plan.md', content: '# Plan', pinned: true, color: 'green' }])
     expect(backup.settings['readme-theme']).toBe('sepia')
+    expect(JSON.parse(backup.settings['readme-ai-prompts'])).toEqual([{ id: 'custom-writing', action: 'write', name: 'My prompt', instructions: 'Use active voice.' }])
     expect(backup.history.w1[0].content).toBe('old text')
     await expect(readBackup(new Blob(['not a zip']))).rejects.toThrow('not a ZIP')
   })
@@ -2132,6 +2139,34 @@ describe('advanced browser features', () => {
       mode: 'write', prompt: 'A field guide to native garden birds', folder: 'Research', fileName: 'Bird guide.md',
       options: expect.objectContaining({ length: 'medium', tone: 'neutral', audience: 'general', documentType: 'auto' }),
     }))
+  })
+
+  it('manages reusable AI prompts and passes the selected action prompt to writing', async () => {
+    const onChange = vi.fn()
+    render(<AiPromptSettings prompts={DEFAULT_AI_PROMPTS} onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: 'New prompt' }))
+    const created = onChange.mock.calls.at(-1)[0].at(-1)
+    expect(created).toMatchObject({ name: 'New prompt', action: 'write', instructions: '', builtin: false })
+    expect(normalizeAiPrompts([...DEFAULT_AI_PROMPTS, { ...created, name: 'Warm writer', instructions: 'Use an encouraging tone.' }]).at(-1).name).toBe('Warm writer')
+
+    const onGenerate = vi.fn()
+    const prompts = [...DEFAULT_AI_PROMPTS, { ...created, name: 'Warm writer', instructions: 'Use an encouraging tone.' }]
+    render(<WriteReadmeDialog withAi aiPrompts={prompts} onGenerate={onGenerate} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'AI prompt: Clear Markdown writing' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Warm writer' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Document brief' }), { target: { value: 'A gentle garden guide' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Write README' }))
+    expect(onGenerate).toHaveBeenCalledWith(expect.objectContaining({ customInstructions: 'Use an encouraging tone.' }))
+  })
+
+  it('persists AI prompt edits from Settings with workspace data', async () => {
+    installApp()
+    fireEvent.click(screen.getByRole('button', { name: 'Settings', exact: true }))
+    const settings = await screen.findByRole('dialog', { name: 'Settings' })
+    fireEvent.click(within(settings).getByRole('button', { name: 'AI prompts' }))
+    const instructions = within(settings).getByRole('textbox', { name: 'Prompt instructions' })
+    fireEvent.change(instructions, { target: { value: 'Use active voice and keep paragraphs short.' } })
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('readme-ai-prompts'))[0].instructions).toBe('Use active voice and keep paragraphs short.'))
   })
 
   it('streams a README from the on-device AI writer into a new file', async () => {

@@ -102,6 +102,7 @@ import FileTree from './components/FileTree'
 import AiToolsDialog from './components/AiToolsDialog'
 import { aiSupport, canWriteWithAi, detectLanguage, hasAnyAi, readmeFromPrompt, summarizeDocument, writeReadmeWithAi } from './onDeviceAi'
 import WriteReadmeDialog from './components/WriteReadmeDialog'
+import { loadAiPrompts, normalizeAiPrompts } from './aiPrompts'
 import { detectSlash, editorCaretRect, expandSnippet, filterSlashCommands, textareaCaretRect } from './slashCommands'
 import { findMatches, replaceAllIn } from './findReplace'
 import { requestPersistentStorage, sharedItemToFiles, takeSharedItems } from './pwaIntegration'
@@ -2790,6 +2791,14 @@ export default function App() {
     const defaults = { hideAi: false, lite: false, extraThemes: false, defaultTheme: '', embedImages: false, defaultDocStyle: 'readme', workspaceSyncDisabled: false, syncWorkspaceData: true, workspaceAutosaveMs: 300, recoverySnapshotMinutes: 10 }
     try { return { ...defaults, ...JSON.parse(localStorage.getItem('readme-app-settings') || '{}') } } catch { return defaults }
   })
+  const [aiPrompts, setAiPrompts] = useState(loadAiPrompts)
+  const updateAiPrompts = useCallback(next => setAiPrompts(previous => {
+    const normalized = normalizeAiPrompts(next)
+    const oldById = new Map(previous.map(item => [item.id, item]))
+    return normalized.map(item => JSON.stringify({ ...item, updatedAt: undefined }) === JSON.stringify({ ...(oldById.get(item.id) || {}), updatedAt: undefined })
+      ? item
+      : { ...item, updatedAt: Date.now() })
+  }), [])
   const updateAppSetting = useCallback((key, value) => setAppSettings(current => ({ ...current, [key]: value })), [])
   const [petPrefs, setPetPrefs] = useState(loadReadingPetPrefs)
   const updatePetPref = useCallback((key, value) => setPetPrefs(current => ({ ...current, [key]: value })), [])
@@ -2815,6 +2824,9 @@ export default function App() {
   useEffect(() => {
     try { localStorage.setItem('readme-app-settings', JSON.stringify(appSettings)) } catch { /* storage is optional */ }
   }, [appSettings])
+  useEffect(() => {
+    try { localStorage.setItem('readme-ai-prompts', JSON.stringify(aiPrompts)) } catch { /* prompts remain available for this session */ }
+  }, [aiPrompts])
   useLayoutEffect(() => { document.documentElement.classList.toggle('lite-mode', appSettings.lite) }, [appSettings.lite])
   const [settingsOpen, setSettingsOpen] = useState(null) // section id when open
   const [helpOpen, setHelpOpen] = useState(false)
@@ -4939,7 +4951,7 @@ export default function App() {
   const readmeQuickRef = useRef(false) // "Use quick version": skip the AI and use the generator
   const [aiWriterSupported] = useState(() => canWriteWithAi())
   const aiWriter = aiWriterSupported && !hideAi
-  const handleWriteReadme = useCallback(async ({ prompt, options, folder = '', fileName: requestedFileName = 'README.md' }) => {
+  const handleWriteReadme = useCallback(async ({ prompt, options, customInstructions = '', folder = '', fileName: requestedFileName = 'README.md' }) => {
     readmeAbortRef.current?.abort()
     const controller = new AbortController()
     readmeAbortRef.current = controller
@@ -4978,6 +4990,7 @@ export default function App() {
         try {
           const text = await writeReadmeWithAi(prompt, {
             options,
+            customInstructions,
             signal: controller.signal,
             onStatus: status => setReadmeWriting(current => current && { ...current, preparing: status === 'preparing' }),
             onProgress: loaded => setReadmeWriting(current => current && { ...current, progress: loaded < 1 ? loaded : null }),
@@ -5012,7 +5025,7 @@ export default function App() {
       setReadmeWriting(current => (current?.fileId === id ? null : current))
     }
   }, [aiWriter, markWorkspaceEdit, view, closedFiles])
-  const handleEditDocumentWithAi = useCallback(async ({ prompt, options }) => {
+  const handleEditDocumentWithAi = useCallback(async ({ prompt, options, customInstructions = '' }) => {
     if (!activeFile || !aiWriter) return
     const target = activeFile
     if (target.viewOnly && !viewFileEdits.has(target.id) && !(await requestViewFileEdit(target))) return
@@ -5024,7 +5037,7 @@ export default function App() {
     setReadmeWriting({ fileId: target.id, mode: 'edit', preparing: false, progress: null, streaming: false, ai: true })
     try {
       const revised = await writeReadmeWithAi(prompt, {
-        mode: 'edit', existingContent: original, options, signal: controller.signal,
+        mode: 'edit', existingContent: original, options, customInstructions, signal: controller.signal,
         onStatus: status => setReadmeWriting(current => current?.fileId === target.id ? { ...current, preparing: status === 'preparing' } : current),
         onProgress: loaded => setReadmeWriting(current => current?.fileId === target.id ? { ...current, progress: loaded < 1 ? loaded : null } : current),
         onChunk: () => setReadmeWriting(current => current?.fileId === target.id ? { ...current, preparing: false, progress: null, streaming: true } : current),
@@ -5771,7 +5784,8 @@ export default function App() {
     readingBookmarks,
     sectionBookmarks,
     itemOrder,
-  }), [dashboards, dailyNotes, annotations, emptyFolders, customTemplates, readingBookmarks, sectionBookmarks, itemOrder])
+    aiPrompts,
+  }), [dashboards, dailyNotes, annotations, emptyFolders, customTemplates, readingBookmarks, sectionBookmarks, itemOrder, aiPrompts])
   workspaceSyncDataRef.current = workspaceSyncData
   applyWorkspaceSyncDataRef.current = data => {
     dashboardsRef.current = data.dashboards
@@ -5786,6 +5800,7 @@ export default function App() {
     setReadingBookmarks(data.readingBookmarks)
     setSectionBookmarks(data.sectionBookmarks)
     setItemOrder(data.itemOrder)
+    setAiPrompts(normalizeAiPrompts(data.aiPrompts))
   }
   // Drag-and-drop order, shared by the Files panel and the Library. A drop reorders what was
   // shown (`displayed`, in on-screen order); those keys then come first in the saved order and
@@ -8166,6 +8181,7 @@ ${fontCss}
         <AiToolsDialog
           fileName={activeFile.name}
           markdown={content}
+          aiPrompts={aiPrompts}
           initialTab={typeof aiOpen === 'string' ? aiOpen : undefined}
           savedReview={aiReviewRef.current?.fileId === activeFile.id && aiReviewRef.current.content === content ? aiReviewRef.current.review : null}
           onReviewChange={review => { aiReviewRef.current = review ? { fileId: activeFile.id, content, review } : null }}
@@ -8218,6 +8234,8 @@ ${fontCss}
           initialSection={settingsOpen}
           settings={appSettings}
           onChange={updateAppSetting}
+          aiPrompts={aiPrompts}
+          onAiPromptsChange={updateAiPrompts}
           fileCount={files.length}
           onBackup={handleBackup}
           onRestore={() => restoreInputRef.current?.click()}
@@ -8276,7 +8294,7 @@ ${fontCss}
       )}
 
       {writeReadmeOpen && (
-        <WriteReadmeDialog withAi={aiWriter} aiHidden={hideAi} document={activeFile} folders={documentFolders} initialMode={readmeDialogMode}
+        <WriteReadmeDialog withAi={aiWriter} aiHidden={hideAi} document={activeFile} folders={documentFolders} aiPrompts={aiPrompts} initialMode={readmeDialogMode}
           onGenerate={request => request.mode === 'edit' ? handleEditDocumentWithAi(request) : handleWriteReadme(request)}
           onClose={() => setWriteReadmeOpen(false)} />
       )}
