@@ -102,10 +102,12 @@ import FileTree from './components/FileTree'
 import AiToolsDialog from './components/AiToolsDialog'
 import AiEditPreviewDialog from './components/AiEditPreviewDialog'
 import AiSelectionDialog from './components/AiSelectionDialog'
+import AiWorkspaceDialog from './components/AiWorkspaceDialog'
 import { aiSupport, canWriteWithAi, detectLanguage, hasAnyAi, readmeFromPrompt, summarizeDocument, writeReadmeWithAi } from './onDeviceAi'
 import WriteReadmeDialog from './components/WriteReadmeDialog'
 import { loadAiPromptHistory, loadAiPrompts, normalizeAiPromptHistory, normalizeAiPrompts } from './aiPrompts'
 import { promptContextForDocument } from './aiPromptContext'
+import { normalizeAiWorkflows } from './aiWorkflows'
 import { detectSlash, editorCaretRect, expandSnippet, filterSlashCommands, textareaCaretRect } from './slashCommands'
 import { findMatches, replaceAllIn } from './findReplace'
 import { requestPersistentStorage, sharedItemToFiles, takeSharedItems } from './pwaIntegration'
@@ -2801,6 +2803,9 @@ export default function App() {
   })
   const [aiPrompts, setAiPrompts] = useState(loadAiPrompts)
   const [aiPromptHistory, setAiPromptHistory] = useState(loadAiPromptHistory)
+  const [aiWorkflows, setAiWorkflows] = useState(() => {
+    try { return normalizeAiWorkflows(JSON.parse(localStorage.getItem('readme-ai-workflows') || '[]')) } catch { return normalizeAiWorkflows() }
+  })
   const updateAiPrompts = useCallback(next => setAiPrompts(previous => {
     const normalized = normalizeAiPrompts(next)
     const oldById = new Map(previous.map(item => [item.id, item]))
@@ -2845,6 +2850,9 @@ export default function App() {
   useEffect(() => {
     try { localStorage.setItem('readme-ai-prompt-history', JSON.stringify(aiPromptHistory)) } catch { /* history remains available for this session */ }
   }, [aiPromptHistory])
+  useEffect(() => {
+    try { localStorage.setItem('readme-ai-workflows', JSON.stringify(aiWorkflows)) } catch { /* workflows remain available for this session */ }
+  }, [aiWorkflows])
   useLayoutEffect(() => { document.documentElement.classList.toggle('lite-mode', appSettings.lite) }, [appSettings.lite])
   const [settingsOpen, setSettingsOpen] = useState(null) // section id when open
   const [helpOpen, setHelpOpen] = useState(false)
@@ -3112,6 +3120,8 @@ export default function App() {
   const [writingStats, setWritingStats] = useState({})
   const [presenting, setPresenting] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
+  const [aiWorkspaceOpen, setAiWorkspaceOpen] = useState(false)
+  const [aiWorkspaceInitialIds, setAiWorkspaceInitialIds] = useState([])
   const [aiSelectionText, setAiSelectionText] = useState('')
   const [aiSelectionRange, setAiSelectionRange] = useState(null)
   const [aiSelectionOpen, setAiSelectionOpen] = useState(false)
@@ -5868,7 +5878,8 @@ export default function App() {
     itemOrder,
     aiPrompts,
     aiPromptHistory,
-  }), [dashboards, dailyNotes, annotations, emptyFolders, customTemplates, readingBookmarks, sectionBookmarks, itemOrder, aiPrompts, aiPromptHistory])
+    aiWorkflows,
+  }), [dashboards, dailyNotes, annotations, emptyFolders, customTemplates, readingBookmarks, sectionBookmarks, itemOrder, aiPrompts, aiPromptHistory, aiWorkflows])
   workspaceSyncDataRef.current = workspaceSyncData
   applyWorkspaceSyncDataRef.current = data => {
     dashboardsRef.current = data.dashboards
@@ -5885,6 +5896,7 @@ export default function App() {
     setItemOrder(data.itemOrder)
     setAiPrompts(normalizeAiPrompts(data.aiPrompts))
     setAiPromptHistory(normalizeAiPromptHistory(data.aiPromptHistory))
+    setAiWorkflows(normalizeAiWorkflows(data.aiWorkflows))
   }
   // Drag-and-drop order, shared by the Files panel and the Library. A drop reorders what was
   // shown (`displayed`, in on-screen order); those keys then come first in the saved order and
@@ -6796,6 +6808,7 @@ ${fontCss}
     ...(activeFile && /\|.*\n\s*\|?\s*:?-+/.test(content) ? [{ id: 'format-tables', label: 'Format tables (align pipes)', hint: 'Editor', icon: AlignLeft, run: handleFormatTables }] : []),
     { id: 'global-search', label: 'Search in all files…', hint: shortcut('F', { shift: true }), icon: SearchCode, run: () => setGlobalSearchOpen(true) },
     { id: 'daily-notes', label: 'Open daily notes', hint: 'Workspace', icon: BookOpenText, run: () => setDailyNotesOpen(true) },
+    ...(!hideAi ? [{ id: 'ai-workspace', label: 'AI workspace tools…', hint: 'On-device', icon: Sparkles, run: () => setAiWorkspaceOpen(true) }] : []),
     ...(activeFile ? [{ id: 'preview-edit', label: previewEditOn ? 'Stop editing in the preview' : 'Edit in preview', hint: 'View', icon: Pencil, run: () => { setPreviewEditOn(on => !on); if (view === 'editor') setView('preview') } }] : []),
     { id: 'library', label: 'Library: all documents', hint: 'View', icon: Library, run: () => setLibraryOpen(true) },
     { id: 'check-links', label: 'Check workspace links…', hint: 'Workspace', icon: Link2, run: () => setLinkCheckOpen(true) },
@@ -8199,6 +8212,7 @@ ${fontCss}
           onReorderFile={reorderFileItem} onReorderFolder={reorderFolderItem}
           onOpen={openDocument} onProperties={id => setPropertiesFor(id)}
           onMove={libraryMove} onAddTag={libraryAddTag} onBulkStatus={libraryBulkStatus} onBulkProperty={libraryBulkProperty} onExport={libraryExport} onDelete={ids => deleteEntries(ids)}
+          onAiBatch={hideAi ? undefined : ids => { setLibraryOpen(false); setAiWorkspaceInitialIds(ids.slice(0, 3)); setAiWorkspaceOpen(true) }}
           onOpenImages={() => { setLibraryOpen(false); setImagesOpen(true) }} imageCount={attachments.size}
           onClose={() => setLibraryOpen(false)} />
       )}
@@ -8326,6 +8340,7 @@ ${fontCss}
           onAiPromptsChange={updateAiPrompts}
           aiPromptHistory={aiPromptHistory}
           onAiPromptHistoryChange={updateAiPromptHistory}
+          onOpenAiWorkspace={hideAi ? undefined : () => { setSettingsOpen(null); setAiWorkspaceOpen(true) }}
           fileCount={files.length}
           onBackup={handleBackup}
           onRestore={() => restoreInputRef.current?.click()}
@@ -8383,6 +8398,14 @@ ${fontCss}
         />
       )}
 
+      {aiWorkspaceOpen && !hideAi && (
+        <AiWorkspaceDialog documents={graphFiles} activeId={activeFileId} initialIds={aiWorkspaceInitialIds} workflows={aiWorkflows}
+          onWorkflowsChange={next => setAiWorkflows(normalizeAiWorkflows(next))}
+          onSaveNote={addDailyNote}
+          onOpenDocument={(id, line) => { setAiWorkspaceOpen(false); openDocument(id); if (line) { goToEditorLine(line); setView('editor') } }}
+          onClose={() => { setAiWorkspaceOpen(false); setAiWorkspaceInitialIds([]) }} />
+      )}
+
       {writeReadmeOpen && (
         <WriteReadmeDialog withAi={aiWriter} aiHidden={hideAi} document={activeFile} folders={documentFolders} aiPrompts={aiPrompts} promptHistory={aiPromptHistory}
           promptContext={promptContextForDocument({ title: activeFile?.name.split('/').pop() || '', selectedText: aiSelectionText, content: activeFile?.content || '' })} initialMode={readmeDialogMode}
@@ -8418,6 +8441,7 @@ ${fontCss}
 
       {dailyNotesOpen && <DailyNotesDialog notes={dailyNotes} documents={linkableFiles} activeDocumentId={activeFileId} loading={!dailyNotesReady}
         onAdd={addDailyNote} onUpdate={updateDailyNote} onDelete={deleteDailyNote} onOrganize={organizeDailyNote}
+        onOpenSource={openDocument}
         onClose={() => setDailyNotesOpen(false)} />}
 
       <input ref={restoreInputRef} type="file" accept=".zip,application/zip" hidden onChange={handleRestoreFile} aria-label="Restore workspace from backup" />

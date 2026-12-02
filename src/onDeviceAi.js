@@ -11,6 +11,7 @@ export function aiSupport() {
     detector: 'LanguageDetector' in scope,
     proofreader: 'Proofreader' in scope,
     languageModel: 'LanguageModel' in scope,
+    writer: 'Writer' in scope,
   }
 }
 export const hasAnyAi = () => Object.values(aiSupport()).some(Boolean)

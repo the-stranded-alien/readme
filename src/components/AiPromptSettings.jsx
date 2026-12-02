@@ -1,7 +1,26 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Plus, Star, Trash2 } from '../icons'
 import PickerDropdown from './PickerDropdown'
 import { AI_PROMPT_ACTIONS, AI_PROMPT_CONTEXTS } from '../aiPrompts'
+import { aiSupport } from '../onDeviceAi'
+
+export function AiModelStatus() {
+  const [status, setStatus] = useState(() => Object.fromEntries(Object.keys(aiSupport()).map(id => [id, 'Checking…'])))
+  useEffect(() => {
+    let live = true
+    const labels = { summarizer: 'Summarizer', translator: 'Translator', detector: 'LanguageDetector', proofreader: 'Proofreader', languageModel: 'LanguageModel', writer: 'Writer' }
+    Promise.all(Object.entries(labels).map(async ([id, api]) => {
+      if (!(api in globalThis)) return [id, 'Not supported']
+      try {
+        const availability = globalThis[api].availability ? await globalThis[api].availability() : 'available'
+        return [id, availability === 'available' ? 'Ready' : availability === 'downloadable' || availability === 'downloading' ? 'Model download needed' : availability === 'unavailable' ? 'Unavailable on this device' : 'Supported']
+      } catch { return [id, 'Could not check'] }
+    })).then(entries => { if (live) setStatus(Object.fromEntries(entries)) })
+    return () => { live = false }
+  }, [])
+  const labels = [['summarizer', 'Summarize'], ['writer', 'Write and edit'], ['languageModel', 'Review and ask'], ['translator', 'Translate'], ['proofreader', 'Proofread'], ['detector', 'Language detection']]
+  return <section className="ai-model-status" aria-label="On-device AI status"><div><strong>On-device AI availability</strong><span>Models run in this browser. Availability depends on browser version, language and device capacity.</span></div><ul>{labels.map(([id, label]) => <li key={id}><span>{label}</span><strong className={status[id] === 'Ready' ? 'is-ready' : ''}>{status[id]}</strong></li>)}</ul><p>Workspace AI selects up to 3 documents and sends at most 30,000 characters from each into a model prompt. Document summarization uses the browser model’s input quota when available.</p></section>
+}
 
 export default function AiPromptSettings({ prompts, onChange, history = [], onHistoryChange = () => {} }) {
   const [selectedId, setSelectedId] = useState(prompts[0]?.id || '')

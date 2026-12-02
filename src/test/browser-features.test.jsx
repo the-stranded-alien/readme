@@ -122,7 +122,7 @@ describe('advanced browser features', () => {
     const base = {
       dashboards: [{ id: 'project', title: 'Project', createdAt: 1 }],
       dailyNotes: [{ id: 'old-note', text: 'Keep this', createdAt: 1 }],
-      annotations: [], customTemplates: [], aiPrompts: [], aiPromptHistory: [], emptyFolders: ['Archive'],
+      annotations: [], customTemplates: [], aiPrompts: [], aiPromptHistory: [], aiWorkflows: [], emptyFolders: ['Archive'],
       readingBookmarks: { docA: { progress: 10 }, docB: { progress: 20 } }, sectionBookmarks: {}, itemOrder: {},
     }
     const local = {
@@ -131,6 +131,7 @@ describe('advanced browser features', () => {
       dailyNotes: [{ id: 'local-note', text: 'From this device', createdAt: 30 }],
       aiPrompts: [{ id: 'local-prompt', action: 'write', name: 'Local', instructions: 'Local prompt', updatedAt: 20 }],
       aiPromptHistory: [{ id: 'local-recent', action: 'write', promptId: 'builtin-write', name: 'Write', text: 'Local recent', at: 20 }],
+      aiWorkflows: [{ id: 'local-workflow', name: 'Local flow', steps: [{ id: 'draft', name: 'Draft', instructions: 'Draft clearly.' }] }],
       emptyFolders: [], readingBookmarks: { docA: { progress: 25 } },
     }
     const remote = {
@@ -138,6 +139,7 @@ describe('advanced browser features', () => {
       dailyNotes: [...base.dailyNotes, { id: 'remote-note', text: 'From another device', createdAt: 40 }],
       aiPrompts: [{ id: 'remote-prompt', action: 'edit', name: 'Remote', instructions: 'Remote prompt', updatedAt: 30 }],
       aiPromptHistory: [{ id: 'remote-recent', action: 'edit', promptId: 'builtin-edit', name: 'Edit', text: 'Remote recent', at: 30 }],
+      aiWorkflows: [{ id: 'remote-workflow', name: 'Remote flow', steps: [{ id: 'review', name: 'Review', instructions: 'Review carefully.' }] }],
       emptyFolders: ['Archive', 'Drafts'], readingBookmarks: { docA: { progress: 10 }, docB: { progress: 20 } },
     }
     const merged = mergeWorkspaceSyncData(local, remote, base)
@@ -145,6 +147,7 @@ describe('advanced browser features', () => {
     expect(merged.dailyNotes.map(note => note.id)).toEqual(expect.arrayContaining(['local-note', 'remote-note']))
     expect(merged.aiPrompts.map(prompt => prompt.id)).toEqual(expect.arrayContaining(['local-prompt', 'remote-prompt']))
     expect(merged.aiPromptHistory.map(prompt => prompt.id)).toEqual(expect.arrayContaining(['local-recent', 'remote-recent']))
+    expect(merged.aiWorkflows.map(workflow => workflow.id)).toEqual(expect.arrayContaining(['local-workflow', 'remote-workflow']))
     expect(merged.emptyFolders).toEqual(['Drafts'])
     expect(merged.readingBookmarks).toEqual({ docA: { progress: 25 } })
   })

@@ -5,9 +5,18 @@
  * fine; skip small fixes), newest first, keeping every version. `show` (optional) is a command-palette
  * id for the “Show me” button in the What's new card. See Guidelines.md.
  */
-export const APP_VERSION = '4.3'
+export const APP_VERSION = '4.4'
 
 export const RELEASES = [
+  {
+    version: '4.4',
+    date: '2026-12-02',
+    notes: [
+      'AI workflows chain editable outline, draft, revise and review steps; save reusable workflows in workspace settings and sync them with workspace data.',
+      'Run summaries, title ideas and metadata suggestions across selected documents, review each result, and save results to searchable Daily Notes with source links.',
+      'Ask questions about up to three selected documents, with source references and links, and see on-device model readiness and input limits in AI settings.',
+    ],
+  },
   {
     version: '4.3',
     date: '2026-12-02',

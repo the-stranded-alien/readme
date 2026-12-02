@@ -5,7 +5,7 @@ import { DeviceLinkedDriveNote, StoragePanel } from './StorageDialog'
 import { THEMES, themeClasses } from '../themes'
 import { APP_VERSION, RELEASES } from '../version'
 import { DOC_STYLES } from '../docStyles'
-import AiPromptSettings from './AiPromptSettings'
+import AiPromptSettings, { AiModelStatus } from './AiPromptSettings'
 
 export const REPO_URL = 'https://github.com/the-stranded-alien/readme'
 
@@ -161,7 +161,7 @@ export default function SettingsDialog({
   initialSection = 'workspace', settings, onChange, fileCount,
   onBackup, onRestore, onExportZip, appInstall, density, onDensity, highContrast, onHighContrast,
   appearanceExtra, workspaceExtra, presentationExtra, petExtra, onClose,
-  aiPrompts = [], onAiPromptsChange, aiPromptHistory = [], onAiPromptHistoryChange,
+  aiPrompts = [], onAiPromptsChange, aiPromptHistory = [], onAiPromptHistoryChange, onOpenAiWorkspace,
 }) {
   const [section, setSection] = useState(SECTIONS.some(item => item.id === initialSection) ? initialSection : 'workspace')
   const closeRef = useRef(null)
@@ -256,7 +256,9 @@ export default function SettingsDialog({
             {section === 'ai' && (
               <>
                 <h3>AI prompts</h3>
+                {onOpenAiWorkspace && <div className="settings-actions"><button type="button" className="reader-chip" onClick={onOpenAiWorkspace}><Sparkles size={12} />Open AI workspace tools</button></div>}
                 <AiPromptSettings prompts={aiPrompts} onChange={onAiPromptsChange} history={aiPromptHistory} onHistoryChange={onAiPromptHistoryChange} />
+                <AiModelStatus />
               </>
             )}
             {section === 'storage' && (

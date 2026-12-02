@@ -1,6 +1,6 @@
 import { syncPath } from './folderSync'
 
-const ARRAY_FIELDS = ['dashboards', 'dailyNotes', 'annotations', 'customTemplates', 'aiPrompts', 'aiPromptHistory']
+const ARRAY_FIELDS = ['dashboards', 'dailyNotes', 'annotations', 'customTemplates', 'aiPrompts', 'aiPromptHistory', 'aiWorkflows']
 const OBJECT_FIELDS = ['readingBookmarks', 'sectionBookmarks', 'itemOrder']
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -75,8 +75,12 @@ export function encodeWorkspaceSyncData(value, documents) {
       }
     }),
     dailyNotes: asArray(value.dailyNotes).map(item => {
-      const { organizedTo, ...rest } = item
-      return { ...rest, ...(organizedTo || item.organizedToPath ? { organizedToPath: pathOf(organizedTo, item.organizedToPath) } : {}) }
+      const { organizedTo, sourceIds, ...rest } = item
+      return {
+        ...rest,
+        ...(organizedTo || item.organizedToPath ? { organizedToPath: pathOf(organizedTo, item.organizedToPath) } : {}),
+        ...(sourceIds?.length || item.sourcePaths?.length ? { sourcePaths: [...new Set([...(item.sourcePaths || []), ...(sourceIds || []).map(id => pathOf(id))])] } : {}),
+      }
     }),
     annotations: asArray(value.annotations).map(item => {
       const { fileId, ...rest } = item
@@ -105,7 +109,14 @@ export function decodeWorkspaceSyncData(value, documents) {
         excludedDocumentIds: [...new Set([...(item.excludedDocumentIds || []), ...excludedDocumentPaths.map(idOf)])],
       }
     }),
-    dailyNotes: asArray(value.dailyNotes).map(item => ({ ...item, ...(item.organizedToPath ? { organizedTo: idOf(item.organizedToPath) } : {}) })),
+    dailyNotes: asArray(value.dailyNotes).map(item => {
+      const { sourcePaths, ...rest } = item
+      return {
+        ...rest,
+        ...(item.organizedToPath ? { organizedTo: idOf(item.organizedToPath) } : {}),
+        ...(sourcePaths?.length ? { sourceIds: [...new Set(sourcePaths.map(idOf))] } : {}),
+      }
+    }),
     annotations: asArray(value.annotations).map(item => ({ ...item, ...(item.filePath ? { fileId: idOf(item.filePath) } : {}) })),
     readingBookmarks: mapKeys(value.readingBookmarks),
     sectionBookmarks: mapKeys(value.sectionBookmarks),

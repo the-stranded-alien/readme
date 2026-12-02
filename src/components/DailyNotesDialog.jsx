@@ -7,7 +7,7 @@ const DAILY_NOTES_ONLY = '__daily_notes_only__'
 const dateKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 const readableDate = value => new Date(`${value}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 
-export default function DailyNotesDialog({ notes, documents, activeDocumentId, loading = false, onAdd, onUpdate, onDelete, onOrganize, onClose }) {
+export default function DailyNotesDialog({ notes, documents, activeDocumentId, loading = false, onAdd, onUpdate, onDelete, onOrganize, onOpenSource, onClose }) {
   const closeRef = useRef(null)
   const today = dateKey(new Date())
   const [selectedDate, setSelectedDate] = useState(today)
@@ -102,6 +102,7 @@ export default function DailyNotesDialog({ notes, documents, activeDocumentId, l
                 <div className="daily-note-entry-content">
                   <div className="daily-note-entry-meta"><span>{note.type === 'task' ? 'Task' : 'Thought'}</span>{note.organizedTo && <small>Added to {documents.find(file => file.id === note.organizedTo)?.name || 'a document'}</small>}</div>
                   {editingId === note.id ? <textarea className="daily-note-edit" value={editText} onChange={event => setEditText(event.target.value)} onBlur={() => { onUpdate(note.id, { text: editText.trim() || note.text }); setEditingId(null) }} autoFocus aria-label="Edit note" /> : <p>{note.text}</p>}
+                  {note.sourceIds?.length > 0 && <div className="daily-note-sources"><span>AI sources</span>{note.sourceIds.map(id => { const source = documents.find(file => file.id === id); return source ? <button type="button" key={id} onClick={() => onOpenSource?.(id)}>{source.name}</button> : null })}</div>}
                   <div className="daily-note-entry-actions">
                     {selectedDocument && <button type="button" onClick={() => onOrganize(note, effectiveDestinationId)}><FilePlus size={13} />{note.organizedTo === effectiveDestinationId ? 'Add again' : 'Add to document'}<ArrowRight size={12} /></button>}
                     <button type="button" aria-label="Edit entry" onClick={() => { setEditText(note.text); setEditingId(note.id) }}><Pencil size={12} />Edit</button>
