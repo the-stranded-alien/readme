@@ -112,7 +112,21 @@ function cleanDocument(doc, baseUrl) {
   // Relative links and images (pages imported from a URL).
   if (baseUrl) {
     body.querySelectorAll('a[href]').forEach(a => { try { a.setAttribute('href', new URL(a.getAttribute('href'), baseUrl).href) } catch { /* keep */ } })
-    body.querySelectorAll('img[src]').forEach(img => { try { img.setAttribute('src', new URL(img.getAttribute('src'), baseUrl).href) } catch { /* keep */ } })
+    body.querySelectorAll('img').forEach(img => {
+      const candidates = [img.getAttribute('data-src'), img.getAttribute('data-lazy-src'), img.getAttribute('data-original'), img.getAttribute('src')]
+      const srcsets = [img.getAttribute('data-srcset'), img.getAttribute('srcset'), img.closest('picture')?.querySelector('source[srcset]')?.getAttribute('srcset')]
+      for (const srcset of srcsets.filter(Boolean)) {
+        const options = srcset.split(',').map(option => {
+          const [url, size = ''] = option.trim().split(/\s+/)
+          const score = Number.parseFloat(size) || 1
+          return { url, score }
+        }).sort((a, b) => b.score - a.score)
+        candidates.unshift(...options.map(option => option.url))
+      }
+      const source = candidates.find(value => value && !/^data:image\/(?:gif|png|jpeg);base64,/i.test(value)) || candidates.find(Boolean)
+      if (!source) return
+      try { img.setAttribute('src', new URL(source, baseUrl).href) } catch { img.setAttribute('src', source) }
+    })
   }
   return body
 }
@@ -208,12 +222,49 @@ export function htmlToMarkdown(html, { baseUrl } = {}) {
     .trim()
 }
 
-/** A web page → Markdown of its main content (article / main, without menus and footers). */
-export function webPageToMarkdown(html, baseUrl) {
+const metaContent = (doc, selectors) => {
+  for (const selector of selectors) {
+    const value = doc.querySelector(selector)?.getAttribute('content')?.trim()
+    if (value) return value
+  }
+  return ''
+}
+
+function extractMainElement(doc) {
+  const candidates = [...doc.querySelectorAll('article, main, [role="main"], .article-content, .entry-content, .post-content, #content, #main')]
+  if (!candidates.length) return doc.body
+  const score = el => {
+    const textLength = (el.textContent || '').trim().length
+    const linkLength = [...el.querySelectorAll('a')].reduce((sum, link) => sum + (link.textContent || '').length, 0)
+    return textLength - linkLength * 0.45 + el.querySelectorAll('p,h1,h2,h3,pre,table,blockquote,img').length * 90
+  }
+  return candidates.sort((a, b) => score(b) - score(a))[0]
+}
+
+/** Extract page metadata and the most article-like content for a browser web clip. */
+export function extractWebPage(html, baseUrl) {
   const doc = parse(html)
-  doc.querySelectorAll('header, footer, nav, aside, form, [role="navigation"], [role="banner"], [role="contentinfo"]').forEach(el => el.remove())
-  const main = doc.querySelector('article, main, [role="main"]') || doc.body
-  return htmlToMarkdown(main.innerHTML, { baseUrl })
+  const title = metaContent(doc, ['meta[property="og:title"]', 'meta[name="twitter:title"]'])
+    || doc.querySelector('h1')?.textContent?.trim()
+    || doc.querySelector('title')?.textContent?.trim()
+    || ''
+  const description = metaContent(doc, ['meta[name="description"]', 'meta[property="og:description"]'])
+  let canonicalUrl = baseUrl
+  try {
+    const canonical = doc.querySelector('link[rel~="canonical"]')?.getAttribute('href')
+    const resolved = new URL(canonical || baseUrl, baseUrl)
+    if (resolved.protocol === 'http:' || resolved.protocol === 'https:') canonicalUrl = resolved.href
+  } catch { /* use the entered URL */ }
+  const main = extractMainElement(doc)
+  const content = main.cloneNode(true)
+  content.querySelectorAll('header, footer, nav, aside, form, [role="navigation"], [role="banner"], [role="contentinfo"], [aria-hidden="true"], [hidden], .advert, .advertisement, .social-share, .share-buttons, .related-posts, #comments, .comments, .cookie-banner, .newsletter, .popup, .modal, .paywall-overlay').forEach(el => el.remove())
+  const markdown = htmlToMarkdown(content.innerHTML, { baseUrl: canonicalUrl })
+  return { title, description, canonicalUrl, markdown }
+}
+
+/** Web-page main content as Markdown (article / main, without menus and footers). */
+export function webPageToMarkdown(html, baseUrl) {
+  return extractWebPage(html, baseUrl).markdown
 }
 
 /** Word (.docx) → Markdown, on the device. */

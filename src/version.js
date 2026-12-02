@@ -5,9 +5,16 @@
  * fine; skip small fixes), newest first, keeping every version. `show` (optional) is a command-palette
  * id for the “Show me” button in the What's new card. See Guidelines.md.
  */
-export const APP_VERSION = '4.4'
+export const APP_VERSION = '4.5'
 
 export const RELEASES = [
+  {
+    version: '4.5',
+    date: '2026-12-02',
+    notes: [
+      'Clip public web pages into Markdown from Upload options, the empty workspace or the command palette. Review and edit the result, choose a folder and filename, and keep the title, canonical source link and page images.',
+    ],
+  },
   {
     version: '4.4',
     date: '2026-12-02',

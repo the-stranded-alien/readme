@@ -635,22 +635,30 @@ describe('advanced browser features', () => {
     expect(screen.getByRole('button', { name: 'Highlight color: Teal' })).toBeInTheDocument()
   })
 
-  it('imports a public Markdown URL with fetch', async () => {
+  it('clips a public web page into editable Markdown with its title, source and images', async () => {
     window.prompt = vi.fn()
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, text: async () => '# Imported URL' })))
+    const html = '<!doctype html><html><head><title>Useful Article</title><meta property="og:title" content="Useful Article"><meta name="description" content="A page to save"><link rel="canonical" href="/canonical"></head><body><nav>Navigation link</nav><article><h1>Useful Article</h1><p>Readable body.</p><img src="/images/chart.png" alt="Chart"></article><footer>Footer junk</footer></body></html>'
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, headers: { get: () => 'text/html' }, text: async () => html })))
     installApp()
     fireEvent.click(screen.getByRole('button', { name: 'Upload options' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Import Markdown from URL/ }))
-    // The app's own dialog asks for the URL.
-    const ask = await screen.findByRole('dialog', { name: 'Import from a URL' })
-    const field = within(ask).getByRole('textbox', { name: 'Markdown file or web page URL' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Clip a web page/ }))
+    const clipper = await screen.findByRole('dialog', { name: 'Web clipper' })
+    const field = within(clipper).getByRole('textbox', { name: 'Page URL' })
     fireEvent.change(field, { target: { value: 'ftp://nope' } })
-    expect(within(ask).getByText('Use an http or https URL.')).toBeInTheDocument()
-    fireEvent.change(field, { target: { value: 'https://example.test/remote.md' } })
-    fireEvent.click(within(ask).getByRole('button', { name: 'Import' }))
+    fireEvent.click(within(clipper).getByRole('button', { name: 'Clip page' }))
+    expect(await within(clipper).findByText('Only http and https page addresses can be clipped.')).toBeInTheDocument()
+    fireEvent.change(field, { target: { value: 'https://example.test/article' } })
+    fireEvent.click(within(clipper).getByRole('button', { name: 'Clip page' }))
+    const preview = await within(clipper).findByRole('textbox', { name: 'Clipped Markdown' })
+    expect(preview.value).toContain('# Useful Article')
+    expect(preview.value).toContain('[https://example.test/canonical](<https://example.test/canonical>)')
+    expect(preview.value).toContain('![Chart](https://example.test/images/chart.png)')
+    expect(preview.value).not.toContain('Navigation link')
+    expect(preview.value).not.toContain('Footer junk')
     expect(window.prompt).not.toHaveBeenCalled()
-    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('# Imported URL'))
-    expect(fetch).toHaveBeenCalledWith('https://example.test/remote.md')
+    fireEvent.click(within(clipper).getByRole('button', { name: 'Save to workspace' }))
+    await waitFor(() => expect(document.querySelector('textarea.editor-textarea').value).toContain('Readable body.'))
+    expect(fetch).toHaveBeenCalledWith('https://example.test/article', { headers: { Accept: 'text/html, text/markdown, text/plain;q=0.8' } })
   })
 
   it('builds a styled pdfmake document from Markdown source', async () => {

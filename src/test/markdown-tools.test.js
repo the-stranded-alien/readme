@@ -12,7 +12,7 @@ import { DOC_STYLES, docStyleCss, documentStyleId } from '../docStyles.js'
 import { buildPdfDefinition } from '../pdfExport.js'
 import { compareVersions, releasesSince, startupNotice, takeTip, resetTipSession } from '../onboarding.js'
 import { describe, expect, it } from 'vitest'
-import { htmlToMarkdown, looksRich, parseDelimited, rowsToMarkdownTable, webPageToMarkdown } from '../htmlToMarkdown.js'
+import { extractWebPage, htmlToMarkdown, looksRich, parseDelimited, rowsToMarkdownTable, webPageToMarkdown } from '../htmlToMarkdown.js'
 
 describe('paste and import as Markdown', () => {
   it('only converts HTML that carries formatting', () => {
@@ -73,6 +73,17 @@ describe('paste and import as Markdown', () => {
   it('keeps a web page’s main content and resolves relative links', () => {
     const md = webPageToMarkdown('<html><body><nav><a href="/">Home</a></nav><main><h1>Title</h1><p>Read <a href="docs/guide">the guide</a>.</p></main><footer>© 2026</footer></body></html>', 'https://example.com/blog/post')
     expect(md).toBe('# Title\n\nRead [the guide](https://example.com/blog/docs/guide).')
+  })
+
+  it('extracts page title, description, canonical URL and lazy image links for clipping', () => {
+    const page = extractWebPage('<html><head><meta property="og:title" content="Story"><meta name="description" content="A useful page"><link rel="canonical" href="/story"></head><body><nav>Menu</nav><article><p>Article text</p><img src="/pixel.gif" data-src="/images/story.png" srcset="/images/small.png 400w, /images/large.png 1200w" alt="Chart"></article><aside>Related links</aside></body></html>', 'https://example.com/news/story?from=home')
+    expect(page.title).toBe('Story')
+    expect(page.description).toBe('A useful page')
+    expect(page.canonicalUrl).toBe('https://example.com/story')
+    expect(page.markdown).toContain('Article text')
+    expect(page.markdown).toContain('![Chart](https://example.com/images/large.png)')
+    expect(page.markdown).not.toContain('Related links')
+    expect(page.markdown).not.toContain('Menu')
   })
 
   it('turns spreadsheet cells (tabs) and CSV into Markdown tables', () => {

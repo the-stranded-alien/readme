@@ -103,6 +103,7 @@ import AiToolsDialog from './components/AiToolsDialog'
 import AiEditPreviewDialog from './components/AiEditPreviewDialog'
 import AiSelectionDialog from './components/AiSelectionDialog'
 import AiWorkspaceDialog from './components/AiWorkspaceDialog'
+import WebClipperDialog from './components/WebClipperDialog'
 import { aiSupport, canWriteWithAi, detectLanguage, hasAnyAi, readmeFromPrompt, summarizeDocument, writeReadmeWithAi } from './onDeviceAi'
 import WriteReadmeDialog from './components/WriteReadmeDialog'
 import { loadAiPromptHistory, loadAiPrompts, normalizeAiPromptHistory, normalizeAiPrompts } from './aiPrompts'
@@ -1842,7 +1843,7 @@ function NewFileButton({ onNew, onTemplate, onWatchFile, templates = MD_TEMPLATE
   )
 }
 
-// ── Upload split button: open files, or import from a URL ─────
+// ── Upload split button: open files, or clip a web page ───────
 function UploadMenuButton({ onOpen, onImportUrl }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
@@ -1875,7 +1876,7 @@ function UploadMenuButton({ onOpen, onImportUrl }) {
           <button type="button" role="menuitem" className="download-menu-item" onClick={() => { setOpen(false); onImportUrl() }}>
             <span className="flex items-center gap-2">
               <Globe size={13} style={{ color: 'var(--accent)' }} />
-              <span>Import Markdown from URL…</span>
+              <span>Clip a web page…</span>
             </span>
             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>URL</span>
           </button>
@@ -3122,6 +3123,7 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false)
   const [aiWorkspaceOpen, setAiWorkspaceOpen] = useState(false)
   const [aiWorkspaceInitialIds, setAiWorkspaceInitialIds] = useState([])
+  const [webClipperOpen, setWebClipperOpen] = useState(false)
   const [aiSelectionText, setAiSelectionText] = useState('')
   const [aiSelectionRange, setAiSelectionRange] = useState(null)
   const [aiSelectionOpen, setAiSelectionOpen] = useState(false)
@@ -6303,35 +6305,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [handleSaveAll])
 
-  const handleImportUrl = useCallback(async () => {
-    const url = await askText({
-      title: 'Import from a URL', icon: Globe, label: 'Markdown file or web page URL', placeholder: 'https://example.com/README.md', confirmLabel: 'Import',
-      description: 'ReadMe downloads it in your browser. Web pages are converted to Markdown.', hint: 'The server must allow cross-origin (CORS) access.',
-      validate: value => { try { return ['http:', 'https:'].includes(new URL(value.trim()).protocol) ? null : 'Use an http or https URL.' } catch { return value.trim() ? 'Enter a full URL, starting with https://' : 'Paste a URL.' } },
-    })
-    if (!url) return
-    try {
-      const parsed = new URL(url.trim())
-      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Use an http or https URL')
-      const response = await fetch(parsed.href)
-      if (!response.ok) throw new Error(`Request failed (${response.status})`)
-      let markdown = await response.text()
-      let name = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() || 'remote-document.md')
-      // A web page (not a Markdown file): keep its main content, converted to Markdown.
-      if (/text\/html/i.test(response.headers?.get?.('content-type') || '') || /^\s*<(!doctype html|html)/i.test(markdown)) {
-        const { webPageToMarkdown } = await import('./htmlToMarkdown')
-        markdown = webPageToMarkdown(markdown, parsed.href)
-        name = name.replace(/\.html?$/i, '') || parsed.hostname
-      }
-      const id = createFileId()
-      markWorkspaceEdit()
-      setFiles(prev => [...prev, { id, name: /\.(md|markdown|txt)$/i.test(name) ? name : `${name}.md`, content: markdown }])
-      setActiveFileId(id)
-      setMobileTab('preview')
-    } catch (error) {
-      setToast({ message: `Could not import the URL: ${error.message}. The server must allow cross-origin (CORS) access.`, tone: 'warning', duration: 8000 })
-    }
-  }, [markWorkspaceEdit, askText])
+  const handleImportUrl = useCallback(() => setWebClipperOpen(true), [])
+  const handleSaveClippedPage = useCallback(page => {
+    const name = uniqueName(page.name, linkableFiles.map(file => file.name))
+    addExternalFiles([{ name, content: page.content }])
+    setWebClipperOpen(false)
+    setToast({ message: `Clipped “${page.title}” to ${name}.`, tone: 'success' })
+  }, [linkableFiles, addExternalFiles])
 
   const toggleSpeech = useCallback(() => {
     if (!('speechSynthesis' in window)) return
@@ -6797,7 +6777,7 @@ ${fontCss}
     { id: 'new', label: 'New blank file', hint: 'Action', icon: FilePlus, run: handleNewFile },
     ...(appInstall.status === 'available' ? [{ id: 'install', label: 'Install ReadMe app', hint: 'App', icon: AppDownload, run: handleInstallApp }] : []),
     { id: 'upload', label: 'Open files…', hint: 'Action', icon: Upload, run: handleOpenDiskFiles },
-    { id: 'url-import', label: 'Import Markdown from URL…', hint: 'Action', icon: Globe, run: handleImportUrl },
+    { id: 'url-import', label: 'Clip a web page…', hint: 'Action', icon: Globe, run: handleImportUrl },
     ...(activeFile ? [{ id: 'save-in-place', label: 'Save file in place…', hint: 'Disk', icon: Save, run: handleSaveInPlace }] : []),
     ...(activeFile && (activeFile.diskHandle || diskHandlesRef.current.has(activeFile.id)) ? [{ id: 'refresh-disk-file', label: 'Refresh current file from disk', hint: 'Disk', icon: RefreshCw, run: () => refreshDiskFile(activeFile.id) }] : []),
     { id: 'fullscreen', label: isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen', hint: 'View', icon: isFullscreen ? Minimize2 : Maximize2, run: toggleFullscreen },
@@ -8405,6 +8385,8 @@ ${fontCss}
           onOpenDocument={(id, line) => { setAiWorkspaceOpen(false); openDocument(id); if (line) { goToEditorLine(line); setView('editor') } }}
           onClose={() => { setAiWorkspaceOpen(false); setAiWorkspaceInitialIds([]) }} />
       )}
+
+      {webClipperOpen && <WebClipperDialog folders={documentFolders} onSave={handleSaveClippedPage} onClose={() => setWebClipperOpen(false)} />}
 
       {writeReadmeOpen && (
         <WriteReadmeDialog withAi={aiWriter} aiHidden={hideAi} document={activeFile} folders={documentFolders} aiPrompts={aiPrompts} promptHistory={aiPromptHistory}

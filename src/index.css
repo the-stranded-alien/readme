@@ -4349,6 +4349,18 @@ li.pe-editor.is-rich > .pe-text { display: inline-block; width: calc(100% - 24px
 .ai-model-status li strong { color: var(--text-4); font-weight: 600; }
 .ai-model-status li strong.is-ready { color: #15803d; }
 @media (max-width: 680px) { .ai-workspace-body { grid-template-columns: 1fr; padding: 12px; } .ai-workspace-sources > div { max-height: 150px; } .ai-workspace-results { grid-column: auto; } .ai-workflow-save { flex-wrap: wrap; } .ai-model-status ul { grid-template-columns: 1fr; } }
+.web-clipper-dialog { width: min(900px, calc(100vw - 28px)); max-height: min(92vh, 860px); display: flex; flex-direction: column; }
+.web-clipper-body { min-height: 0; overflow: auto; display: grid; gap: 13px; padding: 16px 20px; }
+.web-clipper-fetch { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 9px; }
+.web-clipper-fetch label, .web-clipper-fields label, .web-clipper-preview { display: grid; gap: 6px; min-width: 0; color: var(--text-2); font-size: 11.5px; font-weight: 600; }
+.web-clipper-fetch input, .web-clipper-fields input { min-width: 0; height: 34px; border: 1px solid var(--border-strong); border-radius: 9px; padding: 0 10px; background: var(--bg-editor); color: var(--text-1); font: inherit; font-size: 12px; }
+.web-clipper-fields { display: grid; grid-template-columns: 1fr 1fr minmax(140px, 0.8fr); gap: 10px; }
+.web-clipper-fields .picker-trigger { width: 100%; }
+.web-clipper-preview { min-height: 240px; }
+.web-clipper-preview textarea { width: 100%; min-height: 260px; resize: vertical; border: 1px solid var(--border-strong); border-radius: 10px; padding: 12px; background: var(--bg-editor); color: var(--text-1); font: 12px/1.6 var(--font-mono, ui-monospace, monospace); }
+.web-clipper-source { overflow-wrap: anywhere; margin: 0; color: var(--text-4); font-size: 10.5px; }
+.web-clipper-source a { color: var(--accent); }
+@media (max-width: 600px) { .web-clipper-fields { grid-template-columns: 1fr; } .web-clipper-fetch { grid-template-columns: 1fr; } .web-clipper-fetch .pdf-dialog-primary { justify-self: start; } }
 
 .linked-view-file-bar { display: flex; align-items: center; gap: 8px; height: 36px; min-height: 36px; box-sizing: border-box; padding: 0 10px; border-bottom: 1px solid var(--border); color: var(--accent); background: var(--bg-toolbar); }
 .linked-view-file-bar > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 0; line-height: 1.1; }
