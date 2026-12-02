@@ -110,10 +110,11 @@ export default function LibraryView({
     [effectiveMode, visible, currentPath],
   )
 
-  const chosen = [...selected].filter(id => documents.some(doc => doc.id === id))
+  const selectableDocs = shownDocs.filter(doc => !doc.viewOnly)
+  const chosen = [...selected].filter(id => documents.some(doc => doc.id === id && !doc.viewOnly))
   const toggle = id => setSelected(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next })
-  const allVisibleSelected = shownDocs.length > 0 && shownDocs.every(doc => selected.has(doc.id))
-  const selectAll = () => setSelected(allVisibleSelected ? new Set() : new Set(shownDocs.map(doc => doc.id)))
+  const allVisibleSelected = selectableDocs.length > 0 && selectableDocs.every(doc => selected.has(doc.id))
+  const selectAll = () => setSelected(allVisibleSelected ? new Set() : new Set(selectableDocs.map(doc => doc.id)))
   const clearFilters = () => { setQuery(''); setFolder(''); setTag(''); setStatus(''); setViewId('all'); setCurrentPath('') }
   const saveView = async () => {
     const name = (await askText?.({ title: 'Save this view', label: 'Name', placeholder: 'e.g. Work drafts', confirmLabel: 'Save view' }))?.trim()
@@ -132,7 +133,10 @@ export default function LibraryView({
     const rect = event.currentTarget.getBoundingClientRect()
     return layout === 'cards' ? event.clientX > rect.left + rect.width / 2 : event.clientY > rect.top + rect.height / 2
   }
-  const fileDragProps = docId => ({
+  const fileDragProps = docId => {
+    const doc = documents.find(item => item.id === docId)
+    if (doc?.viewOnly) return { draggable: false }
+    return ({
     draggable: Boolean(onReorderFile),
     onDragStart: event => {
       event.dataTransfer.setData(LIB_FILE_DRAG, docId)
@@ -163,14 +167,18 @@ export default function LibraryView({
         remember({ sort: 'custom' })
       }
     },
-  })
+    })
+  }
 
   const startFileDrag = docId => event => {
     event.stopPropagation()
     fileDragProps(docId).onDragStart(event)
   }
 
-  const folderDragProps = folderPath => ({
+  const isProtectedFolder = folderPath => folderPath === 'View Files' || folderPath.startsWith('View Files/')
+  const folderDragProps = folderPath => {
+    if (isProtectedFolder(folderPath)) return { draggable: false }
+    return ({
     draggable: Boolean(onReorderFolder),
     onDragStart: event => {
       event.dataTransfer.setData(LIB_FOLDER_DRAG, folderPath)
@@ -194,12 +202,14 @@ export default function LibraryView({
       const after = isAfter(event)
       setDropIndicator(null)
       setDragSource(null)
-      if (sourcePath && sourcePath !== folderPath) onReorderFolder(sourcePath, folderPath, after, childFolders.map(item => item.path))
+      if (sourcePath && sourcePath !== folderPath && folderPath !== 'View Files' && !folderPath.startsWith('View Files/') && sourcePath !== 'View Files' && !sourcePath.startsWith('View Files/')) onReorderFolder(sourcePath, folderPath, after, childFolders.map(item => item.path))
     },
-  })
+    })
+  }
 
   const startFolderDrag = folderPath => event => {
     event.stopPropagation()
+    if (isProtectedFolder(folderPath)) return
     folderDragProps(folderPath).onDragStart(event)
   }
 
@@ -264,7 +274,7 @@ export default function LibraryView({
         </div>
 
         <div className={`library-bulk${chosen.length ? ' is-active' : ''}`} role="region" aria-label="Selected documents">
-          <label className="graph-check"><input type="checkbox" checked={allVisibleSelected} onChange={selectAll} aria-label="Select all shown" />{chosen.length ? `${chosen.length} selected` : `${shownDocs.length} shown`}</label>
+          <label className="graph-check"><input type="checkbox" checked={allVisibleSelected} disabled={!selectableDocs.length} onChange={selectAll} aria-label="Select all shown" />{chosen.length ? `${chosen.length} selected` : `${shownDocs.length} shown`}</label>
           {chosen.length > 0 && (
             <>
               <button type="button" className="reader-chip" onClick={() => onMove(chosen)}><FolderOpen size={12} />Move to folder…</button>
@@ -304,7 +314,7 @@ export default function LibraryView({
             <ul className="library-cards" aria-label="Documents">
               {childFolders.map(item => (
                 <li key={`folder:${item.path}`} className={`library-card is-folder-card${dropClass('folder', item.path)}${dragSource?.kind === 'folder' && dragSource.key === item.path ? ' is-dragging' : ''}`} {...folderDragProps(item.path)}>
-                  <button type="button" className="library-card-open" draggable={Boolean(onReorderFolder)} onDragStart={startFolderDrag(item.path)} onClick={() => setCurrentPath(item.path)} aria-label={`Open folder ${item.name}`} />
+                  <button type="button" className="library-card-open" draggable={Boolean(onReorderFolder) && !isProtectedFolder(item.path)} onDragStart={startFolderDrag(item.path)} onClick={() => setCurrentPath(item.path)} aria-label={`Open folder ${item.name}`} />
                   <div className="library-card-head">
                     <Folder size={14} aria-hidden="true" />
                     <strong>{item.name}</strong>
@@ -317,12 +327,13 @@ export default function LibraryView({
               ))}
               {shownDocs.map(doc => (
                 <li key={doc.id} className={`library-card${doc.id === activeId ? ' is-current' : ''}${selected.has(doc.id) ? ' is-selected' : ''}${dropClass('file', doc.id)}${dragSource?.kind === 'file' && dragSource.key === doc.id ? ' is-dragging' : ''}`} {...fileDragProps(doc.id)}>
-                  <input type="checkbox" className="library-select" checked={selected.has(doc.id)} onChange={() => toggle(doc.id)} aria-label={`Select ${doc.title}`} />
-                  <button type="button" className="library-card-open" draggable={Boolean(onReorderFile)} onDragStart={startFileDrag(doc.id)} onClick={() => open(doc)} aria-label={`Open ${doc.title}`} />
+                  <input type="checkbox" className="library-select" checked={selected.has(doc.id)} disabled={doc.viewOnly} onChange={() => toggle(doc.id)} aria-label={doc.viewOnly ? `Linked file ${doc.title} cannot be moved or deleted` : `Select ${doc.title}`} />
+                  <button type="button" className="library-card-open" draggable={Boolean(onReorderFile) && !doc.viewOnly} onDragStart={startFileDrag(doc.id)} onClick={() => open(doc)} aria-label={`Open ${doc.title}`} />
                   <div className="library-card-head">
                     <FileText size={13} aria-hidden="true" />
                     <strong>{doc.title}</strong>
                     {doc.pinned && <Pin size={12} className="library-pin" aria-label="Pinned" />}
+                    {doc.viewOnly && <Chip className="is-linked">View only</Chip>}
                   </div>
                   <div className="library-card-meta">
                     {doc.folder && <Chip>{doc.folder}</Chip>}
@@ -333,7 +344,7 @@ export default function LibraryView({
                   {doc.tags.length > 0 && <div className="library-tags">{doc.tags.slice(0, 6).map(name => <button key={name} type="button" className="tasks-chip is-tag" onClick={() => setTag(name)} aria-label={`Show only #${name}`}>#{name}</button>)}</div>}
                   <div className="library-card-foot">
                     <span>{doc.words.toLocaleString()} words · {editedLabel(doc.updatedAt)}</span>
-                    {!doc.closed && onProperties && <button type="button" className="btn-icon" onClick={() => onProperties(doc.id)} aria-label={`Properties of ${doc.title}`} data-tip="Properties"><SlidersHorizontal size={13} /></button>}
+                    {!doc.closed && !doc.viewOnly && onProperties && <button type="button" className="btn-icon" onClick={() => onProperties(doc.id)} aria-label={`Properties of ${doc.title}`} data-tip="Properties"><SlidersHorizontal size={13} /></button>}
                   </div>
                 </li>
               ))}
@@ -345,7 +356,7 @@ export default function LibraryView({
                 {childFolders.map(item => (
                   <tr key={`folder:${item.path}`} className={`${dropClass('folder', item.path)}${dragSource?.kind === 'folder' && dragSource.key === item.path ? ' is-dragging' : ''}`} {...folderDragProps(item.path)}>
                     <td />
-                    <td><button type="button" className="library-row-open" draggable={Boolean(onReorderFolder)} onDragStart={startFolderDrag(item.path)} onClick={() => setCurrentPath(item.path)}><strong className="inline-flex items-center gap-1.5"><Folder size={13} aria-hidden="true" />{item.name}</strong><span>Folder</span></button></td>
+                    <td><button type="button" className="library-row-open" draggable={Boolean(onReorderFolder) && !isProtectedFolder(item.path)} onDragStart={startFolderDrag(item.path)} onClick={() => setCurrentPath(item.path)}><strong className="inline-flex items-center gap-1.5"><Folder size={13} aria-hidden="true" />{item.name}</strong><span>Folder</span></button></td>
                     <td>{item.path}</td>
                     <td>—</td>
                     <td />
@@ -355,8 +366,8 @@ export default function LibraryView({
                 ))}
                 {shownDocs.map(doc => (
                   <tr key={doc.id} className={`${doc.id === activeId ? 'is-current' : ''}${selected.has(doc.id) ? ' is-selected' : ''}${dropClass('file', doc.id)}${dragSource?.kind === 'file' && dragSource.key === doc.id ? ' is-dragging' : ''}`} {...fileDragProps(doc.id)}>
-                    <td><input type="checkbox" checked={selected.has(doc.id)} onChange={() => toggle(doc.id)} aria-label={`Select ${doc.title}`} /></td>
-                    <td><button type="button" className="library-row-open" draggable={Boolean(onReorderFile)} onDragStart={startFileDrag(doc.id)} onClick={() => open(doc)}><strong>{doc.title}</strong><span>{doc.name}{doc.closed ? ' · closed' : ''}</span></button></td>
+                    <td><input type="checkbox" checked={selected.has(doc.id)} disabled={doc.viewOnly} onChange={() => toggle(doc.id)} aria-label={doc.viewOnly ? `Linked file ${doc.title} cannot be moved or deleted` : `Select ${doc.title}`} /></td>
+                    <td><button type="button" className="library-row-open" draggable={Boolean(onReorderFile) && !doc.viewOnly} onDragStart={startFileDrag(doc.id)} onClick={() => open(doc)}><strong>{doc.title}{doc.viewOnly && <Chip className="is-linked">View only</Chip>}</strong><span>{doc.name}{doc.closed ? ' · closed' : ''}</span></button></td>
                     <td>{doc.folder || '—'}</td>
                     <td>{doc.status ? <Chip className={`is-status is-${doc.status.replace(/[^a-z]/g, '')}`}>{doc.status}</Chip> : '—'}</td>
                     <td className="library-table-tags">{doc.tags.slice(0, 4).map(name => <button key={name} type="button" className="tasks-chip is-tag" onClick={() => setTag(name)} aria-label={`Show only #${name}`}>#{name}</button>)}</td>

@@ -37,7 +37,7 @@ function buildFileTree(files, closedFiles = [], emptyFolders = []) {
 const countFiles = node => node.files.length + [...node.folders.values()].reduce((sum, child) => sum + countFiles(child), 0)
 
 export default function FileTree({
-  files, closedFiles = [], emptyFolders = [], activeFileId, collapsed, onToggleFolder, onSelect, onReopen, onForget, onDelete, onDeleteClosed, onMoveFile, onNewFile, onNewFolder, onRenameFolder, onCloseFolder, onDeleteFolder, onNewSubfolder, onRenameFile, onTogglePin, canPin = true, fileOrder = [], folderOrder = [], onReorderFile, onReorderFolder, onClose,
+  files, closedFiles = [], emptyFolders = [], activeFileId, collapsed, onToggleFolder, onSelect, onReopen, onForget, onDelete, onDeleteClosed, onMoveFile, onNewFile, onNewFolder, onRenameFolder, onCloseFolder, onDeleteFolder, onNewSubfolder, onRenameFile, onTogglePin, onRemoveViewFile, canPin = true, fileOrder = [], folderOrder = [], onReorderFile, onReorderFolder, onClose,
 }) {
   const [showClosed, setShowClosed] = useState(() => {
     try { return localStorage.getItem(SHOW_CLOSED_KEY) !== 'false' } catch { return true }
@@ -84,6 +84,7 @@ export default function FileTree({
     return next
   })
   const closedList = useMemo(() => closedFiles.map(entry => entry.file), [closedFiles])
+  const deletableClosed = closedList.filter(file => !file.viewOnly)
   const visibleClosed = useMemo(() => (showClosed ? closedList : []), [showClosed, closedList])
   const tree = useMemo(() => buildFileTree(files, visibleClosed, emptyFolders), [files, visibleClosed, emptyFolders])
   const [dropTarget, setDropTarget] = useState(null)
@@ -192,6 +193,7 @@ export default function FileTree({
   })
 
   const renderFolder = (node, depth) => {
+    const protectedFolder = node.path === 'View Files' || node.path.startsWith('View Files/')
     const open = !collapsed.includes(node.path)
     const reorderClass = reorderTarget?.kind === 'folder' && reorderTarget.key === node.path
       ? (reorderTarget.after ? ' is-drop-after' : ' is-drop-before')
@@ -201,7 +203,7 @@ export default function FileTree({
         <div
           className={`file-tree-row is-folder${dropTarget === node.path ? ' is-drop-target' : ''}${reorderClass}${dragSource?.kind === 'folder' && dragSource.key === node.path ? ' is-dragging' : ''}`}
           style={{ '--depth': depth }}
-          draggable
+          draggable={!protectedFolder}
           onDragStart={event => {
             event.stopPropagation()
             event.dataTransfer.setData(FOLDER_DRAG_TYPE, node.path)
@@ -211,7 +213,7 @@ export default function FileTree({
             if (row) event.dataTransfer.setDragImage?.(row, Math.round(row.clientWidth / 2), Math.round(row.clientHeight / 2))
           }}
           onDragEnd={() => { setDropTarget(null); setReorderTarget(null); setDragSource(null) }}
-          {...dropProps(node.path)}
+          {...(!protectedFolder ? dropProps(node.path) : {})}
         >
           <button type="button" className="file-tree-main" onClick={() => onToggleFolder(node.path)} aria-label={`${open ? 'Collapse' : 'Expand'} folder ${node.name}`}>
             <ChevronRight size={12} className={`file-tree-chevron${open ? ' is-open' : ''}`} aria-hidden="true" />
@@ -220,14 +222,14 @@ export default function FileTree({
             <span className="file-tree-count">{countFiles(node)}</span>
           </button>
           <span className="file-tree-actions">
-            {onReorderFolder && <><button type="button" onClick={() => { const siblings = siblingFolders(node.path.slice(0, node.path.lastIndexOf('/'))); const i = siblings.indexOf(node.path); if (i > 0) onReorderFolder(node.path, siblings[i - 1], false, siblings) }} aria-label={`Move folder ${node.name} up`}><ArrowUp size={12} /></button><button type="button" onClick={() => { const siblings = siblingFolders(node.path.slice(0, node.path.lastIndexOf('/'))); const i = siblings.indexOf(node.path); if (i >= 0 && i < siblings.length - 1) onReorderFolder(node.path, siblings[i + 1], true, siblings) }} aria-label={`Move folder ${node.name} down`}><ArrowDown size={12} /></button></>}
-            <button type="button" onClick={() => onNewFile(node.path)} data-tip={`New file in ${node.name}`} aria-label={`New file in ${node.name}`}><FilePlus size={12} /></button>
-            {onNewSubfolder && folderDepth(node.path) < MAX_FOLDER_DEPTH && (
+            {!protectedFolder && onReorderFolder && <><button type="button" onClick={() => { const siblings = siblingFolders(node.path.slice(0, node.path.lastIndexOf('/'))); const i = siblings.indexOf(node.path); if (i > 0) onReorderFolder(node.path, siblings[i - 1], false, siblings) }} aria-label={`Move folder ${node.name} up`}><ArrowUp size={12} /></button><button type="button" onClick={() => { const siblings = siblingFolders(node.path.slice(0, node.path.lastIndexOf('/'))); const i = siblings.indexOf(node.path); if (i >= 0 && i < siblings.length - 1) onReorderFolder(node.path, siblings[i + 1], true, siblings) }} aria-label={`Move folder ${node.name} down`}><ArrowDown size={12} /></button></>}
+            {!protectedFolder && <button type="button" onClick={() => onNewFile(node.path)} data-tip={`New file in ${node.name}`} aria-label={`New file in ${node.name}`}><FilePlus size={12} /></button>}
+            {!protectedFolder && onNewSubfolder && folderDepth(node.path) < MAX_FOLDER_DEPTH && (
               <button type="button" onClick={() => onNewSubfolder(node.path)} data-tip={`New folder inside ${node.name}`} aria-label={`New folder inside ${node.name}`}><FolderPlus size={12} /></button>
             )}
-            <button type="button" onClick={() => onRenameFolder(node.path)} data-tip="Rename folder" aria-label={`Rename folder ${node.name}`}><Pencil size={12} /></button>
+            {!protectedFolder && <button type="button" onClick={() => onRenameFolder(node.path)} data-tip="Rename folder" aria-label={`Rename folder ${node.name}`}><Pencil size={12} /></button>}
             <button type="button" onClick={() => onCloseFolder(node.path)} data-tip={countFiles(node) ? 'Close all files in this folder' : 'Remove this empty folder'} aria-label={countFiles(node) ? `Close folder ${node.name}` : `Remove empty folder ${node.name}`}><X size={12} /></button>
-            {onDeleteFolder && <button type="button" className="is-danger" onClick={() => onDeleteFolder(node.path)} data-tip={countFiles(node) ? 'Delete this folder and its files' : 'Delete this folder'} aria-label={`Delete folder ${node.name}`}><Trash2 size={12} /></button>}
+            {!protectedFolder && onDeleteFolder && <button type="button" className="is-danger" onClick={() => onDeleteFolder(node.path)} data-tip={countFiles(node) ? 'Delete this folder and its files' : 'Delete this folder'} aria-label={`Delete folder ${node.name}`}><Trash2 size={12} /></button>}
           </span>
         </div>
         {open && (
@@ -249,9 +251,9 @@ export default function FileTree({
       : ''
     if (closed) return (
       <li key={`closed:${file.id}`} role="treeitem" aria-selected={false} aria-label={`${file.name} (closed)`}>
-        <div className={`file-tree-row is-closed${reorderClass}${dragSource?.kind === 'file' && dragSource.key === file.id ? ' is-dragging' : ''}`} style={{ '--depth': depth }} {...fileDropProps(file.id, siblingIds, folderPath)}>
+        <div className={`file-tree-row is-closed${reorderClass}${dragSource?.kind === 'file' && dragSource.key === file.id ? ' is-dragging' : ''}`} style={{ '--depth': depth }} {...(!file.viewOnly ? fileDropProps(file.id, siblingIds, folderPath) : {})}>
           <button type="button" className="file-tree-main" onClick={() => onReopen(file.id)} data-tip={`Reopen ${file.name}`}
-            draggable onDragStart={event => {
+            draggable={!file.viewOnly} onDragStart={event => {
               event.dataTransfer.setData(FILE_DRAG_TYPE, file.id); event.dataTransfer.setData('text/plain', file.name); event.dataTransfer.effectAllowed = 'copyMove'
               setDragSource({ kind: 'file', key: file.id })
               const row = event.currentTarget.closest('.file-tree-row')
@@ -265,9 +267,10 @@ export default function FileTree({
           </button>
           <span className="file-tree-actions">
             <button type="button" onClick={() => onReopen(file.id)} data-tip="Reopen" aria-label={`Reopen ${file.name}`}><RotateCcw size={12} /></button>
-            {onReorderFile && <><button type="button" onClick={() => { const i = siblingIds.indexOf(file.id); if (i > 0) onReorderFile(file.id, siblingIds[i - 1], false, siblingIds) }} aria-label={`Move ${file.name} up`}><ArrowUp size={12} /></button><button type="button" onClick={() => { const i = siblingIds.indexOf(file.id); if (i >= 0 && i < siblingIds.length - 1) onReorderFile(file.id, siblingIds[i + 1], true, siblingIds) }} aria-label={`Move ${file.name} down`}><ArrowDown size={12} /></button></>}
-            {onDelete && <button type="button" onClick={() => onDelete(file.id)} data-tip="Delete permanently" aria-label={`Delete ${file.name} permanently`}><Trash2 size={12} /></button>}
-            <button type="button" onClick={() => onForget([file.id])} data-tip="Remove from list" aria-label={`Remove ${file.name} from the list`}><X size={12} /></button>
+            {file.viewOnly && onRemoveViewFile && <button type="button" onClick={() => onRemoveViewFile(file.id)} data-tip="Remove from View Files; keep the file on disk" aria-label={`Remove ${file.name.split('/').pop()} from View Files`}><X size={12} /></button>}
+            {!file.viewOnly && onReorderFile && <><button type="button" onClick={() => { const i = siblingIds.indexOf(file.id); if (i > 0) onReorderFile(file.id, siblingIds[i - 1], false, siblingIds) }} aria-label={`Move ${file.name} up`}><ArrowUp size={12} /></button><button type="button" onClick={() => { const i = siblingIds.indexOf(file.id); if (i >= 0 && i < siblingIds.length - 1) onReorderFile(file.id, siblingIds[i + 1], true, siblingIds) }} aria-label={`Move ${file.name} down`}><ArrowDown size={12} /></button></>}
+            {!file.viewOnly && onDelete && <button type="button" onClick={() => onDelete(file.id)} data-tip="Delete permanently" aria-label={`Delete ${file.name} permanently`}><Trash2 size={12} /></button>}
+            {!file.viewOnly && <button type="button" onClick={() => onForget([file.id])} data-tip="Remove from list" aria-label={`Remove ${file.name} from the list`}><X size={12} /></button>}
           </span>
         </div>
       </li>
@@ -276,11 +279,11 @@ export default function FileTree({
     const color = labelColor(file.color)
     return (
       <li key={file.id} role="treeitem" aria-selected={active} aria-label={file.name}>
-        <div className={`file-tree-row${active ? ' is-active' : ''}${reorderClass}${dragSource?.kind === 'file' && dragSource.key === file.id ? ' is-dragging' : ''}`} style={{ '--depth': depth }} {...fileDropProps(file.id, siblingIds, folderPath)}>
+        <div className={`file-tree-row${active ? ' is-active' : ''}${reorderClass}${dragSource?.kind === 'file' && dragSource.key === file.id ? ' is-dragging' : ''}`} style={{ '--depth': depth }} {...(!file.viewOnly ? fileDropProps(file.id, siblingIds, folderPath) : {})}>
           <button
             type="button"
             className="file-tree-main"
-            draggable
+            draggable={!file.viewOnly}
             onDragStart={event => {
               event.dataTransfer.setData(FILE_DRAG_TYPE, file.id)
               event.dataTransfer.setData('text/plain', file.name)
@@ -297,9 +300,10 @@ export default function FileTree({
             <FileText size={13} aria-hidden="true" style={color ? { color } : undefined} />
             <span className="file-tree-name">{base}</span>
             {file.pinned && <Pin size={11} className="file-tree-pin" aria-label="Pinned" />}
+            {file.viewOnly && <span className="file-tree-closed-tag">linked</span>}
             {isModifiedFromDisk(file) && <span className="file-modified-dot" aria-label="Unsaved changes" />}
           </button>
-          {(onDelete || onRenameFile || onTogglePin) && (
+          {((!file.viewOnly && onDelete) || (!file.viewOnly && onRenameFile) || onTogglePin || (file.viewOnly && onRemoveViewFile)) && (
             <span className="file-tree-actions">
               {onTogglePin && (
                 <button type="button" onClick={() => onTogglePin(file.id)} aria-pressed={Boolean(file.pinned)}
@@ -308,9 +312,10 @@ export default function FileTree({
                   {file.pinned ? <PinOff size={12} /> : <Pin size={12} />}
                 </button>
               )}
-              {onReorderFile && <><button type="button" onClick={() => { const i = siblingIds.indexOf(file.id); if (i > 0) onReorderFile(file.id, siblingIds[i - 1], false, siblingIds) }} aria-label={`Move ${file.name} up`}><ArrowUp size={12} /></button><button type="button" onClick={() => { const i = siblingIds.indexOf(file.id); if (i >= 0 && i < siblingIds.length - 1) onReorderFile(file.id, siblingIds[i + 1], true, siblingIds) }} aria-label={`Move ${file.name} down`}><ArrowDown size={12} /></button></>}
-              {onRenameFile && <button type="button" onClick={() => onRenameFile(file.id)} data-tip="Rename file" aria-label={`Rename ${file.name}`}><Pencil size={12} /></button>}
-              {onDelete && <button type="button" onClick={() => onDelete(file.id)} data-tip="Delete permanently" aria-label={`Delete ${file.name} permanently`}><Trash2 size={12} /></button>}
+              {!file.viewOnly && onReorderFile && <><button type="button" onClick={() => { const i = siblingIds.indexOf(file.id); if (i > 0) onReorderFile(file.id, siblingIds[i - 1], false, siblingIds) }} aria-label={`Move ${file.name} up`}><ArrowUp size={12} /></button><button type="button" onClick={() => { const i = siblingIds.indexOf(file.id); if (i >= 0 && i < siblingIds.length - 1) onReorderFile(file.id, siblingIds[i + 1], true, siblingIds) }} aria-label={`Move ${file.name} down`}><ArrowDown size={12} /></button></>}
+              {!file.viewOnly && onRenameFile && <button type="button" onClick={() => onRenameFile(file.id)} data-tip="Rename file" aria-label={`Rename ${file.name}`}><Pencil size={12} /></button>}
+              {!file.viewOnly && onDelete && <button type="button" onClick={() => onDelete(file.id)} data-tip="Delete permanently" aria-label={`Delete ${file.name} permanently`}><Trash2 size={12} /></button>}
+              {file.viewOnly && onRemoveViewFile && <button type="button" onClick={() => onRemoveViewFile(file.id)} data-tip="Remove from View Files; keep the file on disk" aria-label={`Remove ${file.name.split('/').pop()} from View Files`}><X size={12} /></button>}
             </span>
           )}
         </div>
@@ -332,15 +337,15 @@ export default function FileTree({
                 else { positionClosedMenu(); setClosedMenuOpen(true) }
               }} aria-expanded={closedMenuOpen}
                 aria-label="Closed file options" data-tip="Closed file options"><MoreHorizontal size={15} /></button>
-              {closedMenuOpen && closedMenuPosition && createPortal(
+          {closedMenuOpen && closedMenuPosition && createPortal(
                 <div ref={closedMenuRef} className="file-tree-more-menu anim-pop-in" role="menu" aria-label="Closed file options"
                   style={{ position: 'fixed', left: closedMenuPosition.left, top: closedMenuPosition.top, bottom: closedMenuPosition.bottom, width: closedMenuPosition.width, maxHeight: closedMenuPosition.maxHeight }}>
                   <button type="button" role="menuitem" onClick={() => { toggleShowClosed(); setClosedMenuOpen(false) }}>
                     <Eye size={16} /><span>{showClosed ? 'Hide closed files' : 'Show closed files'}</span>
                   </button>
-                  <button type="button" role="menuitem" className="is-danger" onClick={() => { setClosedMenuOpen(false); (onDeleteClosed || onForget)(closedList.map(file => file.id)) }}>
-                    <Trash2 size={16} /><span>Delete all closed files ({closedList.length})</span>
-                  </button>
+                  {deletableClosed.length > 0 && <button type="button" role="menuitem" className="is-danger" onClick={() => { setClosedMenuOpen(false); (onDeleteClosed || onForget)(deletableClosed.map(file => file.id)) }}>
+                    <Trash2 size={16} /><span>Delete all closed files ({deletableClosed.length})</span>
+                  </button>}
                 </div>, document.body,
               )}
             </div>

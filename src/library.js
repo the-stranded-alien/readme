@@ -139,6 +139,7 @@ export function documentInfo(file) {
     updatedAt: Number(file.updatedAt) || 0,
     pinned: Boolean(file.pinned),
     closed: Boolean(file.closed),
+    viewOnly: Boolean(file.viewOnly),
   }
 }
 

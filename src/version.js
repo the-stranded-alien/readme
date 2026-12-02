@@ -5,9 +5,18 @@
  * fine; skip small fixes), newest first, keeping every version. `show` (optional) is a command-palette
  * id for the “Show me” button in the What's new card. See Guidelines.md.
  */
-export const APP_VERSION = '4.0'
+export const APP_VERSION = '4.1'
 
 export const RELEASES = [
+  {
+    version: '4.1',
+    date: '2026-12-02',
+    notes: [
+      'Watch a Markdown file from the Files tray; changes from other apps appear automatically every 5 seconds.',
+      'Refresh a linked file on demand from the editor toolbar or command palette, with conflict handling when both versions changed.',
+      'Linked files stay protected in View Files and require confirmation before editing; remove a link from the workspace while keeping the original file on disk.',
+    ],
+  },
   {
     version: '4.0',
     date: '2026-11-28',

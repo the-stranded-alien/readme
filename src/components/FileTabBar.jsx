@@ -4,7 +4,7 @@ import { shortcut } from '../platform'
 import { useHoverTooltip } from '../useHoverTooltip'
 import { FILE_LABEL_COLORS, TAB_DRAG_TYPE, fuzzyScore, isDiskBacked, isModifiedFromDisk, labelColor, cleanFileStem, splitFileName } from '../fileUtils'
 import {
-  Check, Command, CopyPlus, Download, FilePlus, FileText, GitCompare, HardDrive, FolderTree, Library, ListChecks, ListTree, LayoutTemplate,
+  Check, Command, CopyPlus, Download, Eye, FilePlus, FileText, GitCompare, HardDrive, FolderTree, Library, ListChecks, ListTree, LayoutTemplate,
   BookOpenText, Pencil, Pin, PinOff, RotateCcw, Search, Trash2, X, XCircle,
 } from '../icons'
 
@@ -72,7 +72,7 @@ function TabContextMenu({ menu, file, files, canReopen, actions, onClose }) {
       onKeyDown={onKeyDown}
       onContextMenu={event => event.preventDefault()}
     >
-      <button type="button" role="menuitem" onClick={run(() => actions.onRename(file.id))}><Pencil size={13} />Rename</button>
+      {!file.viewOnly && <button type="button" role="menuitem" onClick={run(() => actions.onRename(file.id))}><Pencil size={13} />Rename</button>}
       <button type="button" role="menuitem" onClick={run(() => actions.onDuplicate(file.id))}><CopyPlus size={13} />Duplicate</button>
       <button type="button" role="menuitem" onClick={run(() => actions.onTogglePin(file.id))}>
         {file.pinned ? <PinOff size={13} /> : <Pin size={13} />}{file.pinned ? 'Unpin tab' : 'Pin tab'}
@@ -115,7 +115,7 @@ function TabContextMenu({ menu, file, files, canReopen, actions, onClose }) {
       <button type="button" role="menuitem" onClick={run(() => actions.onCloseOthers(file.id))} disabled={files.length < 2}><XCircle size={13} />Close others</button>
       <button type="button" role="menuitem" onClick={run(() => actions.onCloseToRight(file.id))} disabled={index === files.length - 1}><XCircle size={13} />Close to the right</button>
       <button type="button" role="menuitem" onClick={run(actions.onReopenClosed)} disabled={!canReopen}><RotateCcw size={13} />Reopen closed tab<kbd>{shortcut('T', { shift: true, alt: true, mod: false })}</kbd></button>
-      {actions.onDelete && (
+      {actions.onDelete && !file.viewOnly && (
         <>
           <div className="tab-context-separator" role="separator" />
           <button type="button" role="menuitem" className="is-danger" onClick={run(() => actions.onDelete(file.id))}><Trash2 size={13} />Delete permanently…</button>
@@ -214,7 +214,7 @@ function FileSwitcher({ files, activeFileId, recentIds, onSelect, onClose, ancho
 export default function FileTabBar({
   files, activeFileId, recentIds, canReopen,
   onSelect, onClose, onCreate, onRename, onDuplicate, onCompare, onReorder, onTogglePin, onSetColor,
-  onCloseOthers, onCloseToRight, onRevealOutline, onDownload, onReopenClosed, onDelete, fileTreeOpen, onToggleFileTree, onOpenTasks, onOpenDailyNotes, onOpenDashboards, onOpenLibrary, tasksDueCount = 0,
+  onCloseOthers, onCloseToRight, onRevealOutline, onDownload, onReopenClosed, onDelete, onWatchFile, fileTreeOpen, onToggleFileTree, onOpenTasks, onOpenDailyNotes, onOpenDashboards, onOpenLibrary, tasksDueCount = 0,
   searchValue, onSearchChange, onSearchFocus, onOpenCommandPalette,
 }) {
   // Labels for the small duplicate / close icons, in the app's tooltip style (the strip scrolls, so CSS tooltips would be clipped).
@@ -294,6 +294,9 @@ export default function FileTabBar({
       <button type="button" onClick={onCreate} className="file-tree-toggle tooltip-start" data-tooltip="New File" aria-label="New File">
         <FilePlus size={14} />
       </button>
+      {onWatchFile && <button type="button" onClick={onWatchFile} className="file-tree-toggle tooltip-start" data-tooltip="Watch a file from this device" aria-label="Watch a file from this device">
+        <Eye size={14} />
+      </button>}
       <div
         ref={scrollRef}
         className={`file-tabs-scroll${fades.left ? ' fade-left' : ''}${fades.right ? ' fade-right' : ''}`}
@@ -323,7 +326,7 @@ export default function FileTabBar({
               role="tab"
               aria-selected={isActive}
               tabIndex={0}
-              draggable={!isEditing}
+              draggable={!isEditing && !file.viewOnly}
               onDragStart={event => {
                 event.dataTransfer.setData(TAB_DRAG_TYPE, file.id)
                 event.dataTransfer.setData('text/plain', file.name)
@@ -368,7 +371,7 @@ export default function FileTabBar({
                   event.preventDefault()
                   const rect = event.currentTarget.getBoundingClientRect()
                   openMenu(file, rect.left + 8, rect.bottom + 4)
-                } else if (event.key === 'F2') { event.preventDefault(); startRename(file.id) }
+                } else if (event.key === 'F2' && !file.viewOnly) { event.preventDefault(); startRename(file.id) }
                 else if (event.key === 'Delete') { event.preventDefault(); onClose(file.id) }
               }}
               data-tip={`${file.name}${modified ? ' — unsaved changes' : diskBacked ? ' — saved to disk' : ''}\nDouble-click to rename · right-click for options`}
@@ -400,7 +403,7 @@ export default function FileTabBar({
                 {splitFileName(file.name).ext && <span className="file-tab-rename-ext" aria-hidden="true">{splitFileName(file.name).ext}</span>}
                 </span>
               ) : (
-                <span className="truncate" onDoubleClick={event => { event.stopPropagation(); startRename(file.id) }}>
+                <span className="truncate" onDoubleClick={event => { event.stopPropagation(); if (!file.viewOnly) startRename(file.id) }}>
                   {splitPath(file.name).base}
                 </span>
               )}

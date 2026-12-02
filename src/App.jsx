@@ -1346,7 +1346,7 @@ function HighlightPicker({ position, onPick, onClose }) {
   )
 }
 
-function FormattingToolbar({ textareaRef, content, onChange, onOpenTable, onCreateFromTemplate, templates = MD_TEMPLATES, onManageTemplates, onFindReplace, onWriteReadme, aiHidden, aiEditMode = false, aiBusy = false }) {
+function FormattingToolbar({ textareaRef, content, onChange, onOpenTable, onCreateFromTemplate, templates = MD_TEMPLATES, onManageTemplates, onFindReplace, onRefreshDisk, onWriteReadme, aiHidden, aiEditMode = false, aiBusy = false }) {
   const [tplOpen, setTplOpen] = useState(false)
   const tplRef = useRef(null)
   const closeTemplates = useCallback(() => setTplOpen(false), [])
@@ -1432,6 +1432,11 @@ function FormattingToolbar({ textareaRef, content, onChange, onOpenTable, onCrea
       </div>
 
       <div className="relative shrink-0 ml-2 flex items-center gap-0.5">
+        {onRefreshDisk && (
+          <button type="button" onClick={onRefreshDisk} data-tip="Refresh linked file from disk" aria-label="Refresh linked file from disk" className="fmt-btn">
+            <RefreshCw size={13} />
+          </button>
+        )}
         {onWriteReadme && (
           <button type="button" onClick={onWriteReadme} data-tip={aiHidden || !aiEditMode ? 'Write a README' : 'Edit current document with AI'} aria-label={aiHidden || !aiEditMode ? 'Write a README' : 'Edit current document with AI'} className={`fmt-btn fmt-btn-ai${aiBusy ? ' is-busy' : ''}`}>
             <Sparkles size={13} />
@@ -1798,7 +1803,7 @@ function DocumentQualityPopover({ issues, onClose, onFix, onGoToLine }) {
 }
 
 // Header "New" split button: blank file, or pick a template from the caret.
-function NewFileButton({ onNew, onTemplate, templates = MD_TEMPLATES, onManageTemplates, onWriteReadme }) {
+function NewFileButton({ onNew, onTemplate, onWatchFile, templates = MD_TEMPLATES, onManageTemplates, onWriteReadme }) {
   const [open, setOpen] = useState(false)
   const caretRef = useRef(null)
   const close = useCallback(() => setOpen(false), [])
@@ -1820,7 +1825,7 @@ function NewFileButton({ onNew, onTemplate, templates = MD_TEMPLATES, onManageTe
         <ChevronDown size={13} />
       </button>
       {open && (
-        <TemplateMenu anchorRef={caretRef} templates={templates} onBlank={onNew} onWriteReadme={onWriteReadme} onPick={onTemplate} onManage={onManageTemplates} onClose={close} align="left" label="New file" />
+        <TemplateMenu anchorRef={caretRef} templates={templates} onBlank={onNew} onWatchFile={onWatchFile} onWriteReadme={onWriteReadme} onPick={onTemplate} onManage={onManageTemplates} onClose={close} align="left" label="New file" />
       )}
     </div>
   )
@@ -2585,8 +2590,8 @@ function orderPinnedFirst(list) {
   return [...list.filter(file => file.pinned), ...list.filter(file => !file.pinned)]
 }
 // Fields that are safe to persist in localStorage and share with other browser tabs.
-function syncableFile({ id, name, content, pinned, color, wordGoal, updatedAt }) {
-  return { id, name, content, ...(pinned ? { pinned: true } : {}), ...(color ? { color } : {}), ...(wordGoal > 0 ? { wordGoal } : {}), ...(updatedAt ? { updatedAt } : {}) }
+function syncableFile({ id, name, content, pinned, color, wordGoal, updatedAt, viewOnly }) {
+  return { id, name, content, ...(pinned ? { pinned: true } : {}), ...(color ? { color } : {}), ...(wordGoal > 0 ? { wordGoal } : {}), ...(updatedAt ? { updatedAt } : {}), ...(viewOnly ? { viewOnly: true } : {}) }
 }
 
 // Applies an edit to the textarea through the browser's editing commands so
@@ -2817,6 +2822,7 @@ export default function App() {
   const [initialWorkspace] = useState(loadInitialWorkspace)
   const [files, setFiles]               = useState(initialWorkspace.files)
   const [activeFileId, setActiveFileId] = useState(initialWorkspace.activeId)
+  const [viewFileEdits, setViewFileEdits] = useState(() => new Set())
   const [workspaceReady, setWorkspaceReady] = useState(false)
   const [view, setView]             = useState('split')
   const setViewWithTransition = useCallback(nextView => {
@@ -3113,6 +3119,19 @@ export default function App() {
   // Both return a promise: askConfirm → true/false, askText → the text or null.
   const [appDialog, setAppDialog] = useState(null)
   const askConfirm = useCallback(options => new Promise(resolve => setAppDialog({ kind: 'confirm', options, resolve })), [])
+  const requestViewFileEdit = useCallback(async file => {
+    if (!file?.viewOnly || viewFileEdits.has(file.id)) return true
+    const approved = await askConfirm({
+      title: 'Edit this linked file?',
+      icon: HardDrive,
+      confirmLabel: 'Enable editing',
+      message: `“${file.name.split('/').pop()}” is linked to a file on your device.`,
+      details: ['Changes you make here are saved in ReadMe first. They reach the linked file only when you choose Save file in place, which overwrites that file.'],
+    })
+    if (approved) setViewFileEdits(previous => new Set([...previous, file.id]))
+    return approved
+  }, [askConfirm, viewFileEdits])
+  const canEditActiveFile = !activeFile?.viewOnly || viewFileEdits.has(activeFile.id)
   const askText = useCallback(options => new Promise(resolve => setAppDialog({ kind: 'text', options, resolve })), [])
   const askChoice = useCallback(options => new Promise(resolve => setAppDialog({ kind: 'choice', options, resolve })), [])
   const settleAppDialog = useCallback(value => setAppDialog(current => { current?.resolve(value); return null }), [])
@@ -3693,17 +3712,24 @@ export default function App() {
   // Multi-file in-memory handlers
   const updateActiveContent = useCallback((nextContent) => {
     if (!activeFileId) return
-    markWorkspaceEdit()
-    setFiles(prev => prev.map(f => (f.id === activeFileId ? { ...f, content: nextContent, updatedAt: Date.now() } : f)))
-    // Writing-session time: edits less than a minute apart count as active writing.
-    const now = Date.now()
-    setWritingStats(prev => {
-      const current = prev[activeFileId]
-      if (!current) return prev
-      const gap = current.lastEditAt ? now - current.lastEditAt : 0
-      return { ...prev, [activeFileId]: { ...current, activeMs: current.activeMs + (gap > 0 && gap < 60000 ? gap : 0), lastEditAt: now } }
-    })
-  }, [activeFileId, markWorkspaceEdit])
+    const apply = () => {
+      markWorkspaceEdit()
+      setFiles(prev => prev.map(f => (f.id === activeFileId ? { ...f, content: nextContent, updatedAt: Date.now() } : f)))
+      // Writing-session time: edits less than a minute apart count as active writing.
+      const now = Date.now()
+      setWritingStats(prev => {
+        const current = prev[activeFileId]
+        if (!current) return prev
+        const gap = current.lastEditAt ? now - current.lastEditAt : 0
+        return { ...prev, [activeFileId]: { ...current, activeMs: current.activeMs + (gap > 0 && gap < 60000 ? gap : 0), lastEditAt: now } }
+      })
+    }
+    if (activeFile?.viewOnly && !viewFileEdits.has(activeFileId)) {
+      requestViewFileEdit(activeFile).then(approved => { if (approved) apply() })
+      return
+    }
+    apply()
+  }, [activeFileId, activeFile, viewFileEdits, requestViewFileEdit, markWorkspaceEdit])
 
   // The editor textarea is not controlled by React: React 19 also rewrites a controlled
   // textarea's defaultValue on every change, which splits the browser's undo history into
@@ -4564,28 +4590,75 @@ export default function App() {
   const diskStampRef = useRef(new Map()) // fileId -> lastModified we have seen
   const filesRef = useRef(files)
   useEffect(() => { filesRef.current = files }, [files])
-  const checkDiskFile = useCallback(async fileId => {
+  const checkDiskFile = useCallback(async (fileId, { force = false } = {}) => {
     const file = filesRef.current.find(item => item.id === fileId)
     const handle = file && (diskHandlesRef.current.get(file.id) || file.diskHandle)
     if (!handle?.getFile) return
     try {
-      if (handle.queryPermission && await handle.queryPermission({ mode: 'read' }) !== 'granted') return
+      if (handle.queryPermission && await handle.queryPermission({ mode: 'read' }) !== 'granted') {
+        if (!force || !handle.requestPermission || await handle.requestPermission({ mode: 'read' }) !== 'granted') return 'permission'
+      }
       const disk = await handle.getFile()
-      if (diskStampRef.current.get(fileId) === disk.lastModified) return
+      if (!force && diskStampRef.current.get(fileId) === disk.lastModified) return 'unchanged'
       const firstLook = !diskStampRef.current.has(fileId)
       diskStampRef.current.set(fileId, disk.lastModified)
       const text = await disk.text()
       const latest = filesRef.current.find(item => item.id === fileId)
-      if (!latest || typeof latest.diskSavedContent !== 'string' || text === latest.diskSavedContent) return
+      if (!latest || typeof latest.diskSavedContent !== 'string' || text === latest.diskSavedContent) return 'unchanged'
       if (latest.content === latest.diskSavedContent || latest.content === text) {
         // No local edits: just take the new version.
         setFiles(prev => prev.map(item => (item.id === fileId ? { ...item, content: text, diskSavedContent: text } : item)))
         if (!firstLook) setToast({ message: `Reloaded “${latest.name}” — it was changed outside ReadMe.`, tone: 'success' })
+        return 'updated'
       } else {
         setDiskConflicts(current => ({ ...current, [fileId]: { text, at: Date.now() } }))
+        return 'conflict'
       }
-    } catch { /* file moved or permission revoked */ }
+    } catch { return 'unavailable' /* file moved or permission revoked */ }
   }, [])
+  const refreshDiskFile = useCallback(async fileId => {
+    const result = await checkDiskFile(fileId, { force: true })
+    const file = filesRef.current.find(item => item.id === fileId)
+    if (result === 'updated') setToast({ message: `Refreshed “${file?.name || 'file'}” from disk.`, tone: 'success' })
+    else if (result === 'conflict') setToast({ message: `“${file?.name || 'File'}” changed here and on disk. Choose which version to keep.`, tone: 'warning' })
+    else if (result === 'permission') setToast({ message: 'Allow ReadMe to read this file, then refresh again.', tone: 'warning' })
+    else if (result === 'unavailable') setToast({ message: 'Could not read this file. It may have moved or its access may have been revoked.', tone: 'warning' })
+    else setToast({ message: `“${file?.name || 'File'}” is already up to date.`, tone: 'info' })
+  }, [checkDiskFile])
+  const removeViewFile = useCallback(async fileId => {
+    const openFile = files.find(file => file.id === fileId)
+    const closedEntry = closedFiles.find(entry => entry.file.id === fileId)
+    const file = openFile || closedEntry?.file
+    if (!file?.viewOnly) return
+
+    const ok = await askConfirm({
+      title: 'Remove from View Files?',
+      message: `Remove “${file.name.split('/').pop()}” from this workspace?`,
+      details: ['The original file on your device will not be changed or deleted. You can add it again with Watch a file.'],
+      confirmLabel: 'Remove from ReadMe',
+      icon: FolderOpen,
+    })
+    if (!ok) return
+
+    markWorkspaceEdit()
+    if (openFile) closeFiles([fileId], { remember: false })
+    setClosedFiles(previous => previous.filter(entry => entry.file.id !== fileId))
+    diskHandlesRef.current.delete(fileId)
+    diskStampRef.current.delete(fileId)
+    setDiskConflicts(previous => {
+      if (!previous[fileId]) return previous
+      const next = { ...previous }
+      delete next[fileId]
+      return next
+    })
+    setViewFileEdits(previous => {
+      if (!previous.has(fileId)) return previous
+      const next = new Set(previous)
+      next.delete(fileId)
+      return next
+    })
+    setToast({ message: `Removed “${file.name.split('/').pop()}” from View Files. The file on your device was left untouched.`, tone: 'success' })
+  }, [files, closedFiles, askConfirm, closeFiles, markWorkspaceEdit])
   const checkAllDiskFiles = useCallback(() => {
     for (const file of filesRef.current) {
       if (file.diskHandle || diskHandlesRef.current.has(file.id)) checkDiskFile(file.id)
@@ -4595,7 +4668,7 @@ export default function App() {
   useEffect(() => {
     if (!diskFileIds) return undefined
     checkAllDiskFiles()
-    const poll = setInterval(() => { if (document.visibilityState === 'visible') checkAllDiskFiles() }, 3000)
+    const poll = setInterval(() => { if (document.visibilityState === 'visible') checkAllDiskFiles() }, 5000)
     const onFocus = () => checkAllDiskFiles()
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onFocus)
@@ -4942,6 +5015,7 @@ export default function App() {
   const handleEditDocumentWithAi = useCallback(async ({ prompt, options }) => {
     if (!activeFile || !aiWriter) return
     const target = activeFile
+    if (target.viewOnly && !viewFileEdits.has(target.id) && !(await requestViewFileEdit(target))) return
     const original = target.content
     readmeAbortRef.current?.abort()
     const controller = new AbortController()
@@ -4970,7 +5044,7 @@ export default function App() {
       if (readmeAbortRef.current === controller) readmeAbortRef.current = null
       setReadmeWriting(current => (current?.fileId === target.id ? null : current))
     }
-  }, [activeFile, aiWriter, takeSnapshot, markWorkspaceEdit])
+  }, [activeFile, aiWriter, viewFileEdits, requestViewFileEdit, takeSnapshot, markWorkspaceEdit])
   useEffect(() => () => readmeAbortRef.current?.abort(), [])
 
   // ── Backup / restore ─────────────────────────────────────────
@@ -5035,7 +5109,7 @@ export default function App() {
     setFiles(prev => {
       const source = prev.find(f => f.id === sourceId)
       const target = prev.find(f => f.id === targetId)
-      if (!source || !target || source === target || Boolean(source.pinned) !== Boolean(target.pinned)) return prev
+      if (!source || !target || source.viewOnly || target.viewOnly || source === target || Boolean(source.pinned) !== Boolean(target.pinned)) return prev
       const without = prev.filter(f => f.id !== sourceId)
       const targetIndex = without.findIndex(f => f.id === targetId)
       without.splice(targetIndex + (placeAfter ? 1 : 0), 0, source)
@@ -5108,6 +5182,12 @@ export default function App() {
   }, [files, closedFileList, appSettings.defaultDocStyle])
 
   const moveFileToFolder = useCallback((id, folder) => {
+    const targetFolder = folder || ''
+    const source = files.find(item => item.id === id) || closedFiles.find(item => item.file.id === id)?.file
+    if (source?.viewOnly || targetFolder === 'View Files' || targetFolder.startsWith('View Files/')) {
+      setToast({ message: 'Linked view files stay in the View Files folder and cannot be moved.', tone: 'info' })
+      return
+    }
     setFiles(prev => {
       const file = prev.find(item => item.id === id)
       if (!file) return prev
@@ -5128,8 +5208,12 @@ export default function App() {
       return prev.map(item => (item.file.id === id ? { ...item, file: { ...item.file, name } } : item))
     })
     markWorkspaceEdit()
-  }, [markWorkspaceEdit])
+  }, [files, closedFiles, markWorkspaceEdit])
   const createFileInFolder = useCallback(folder => {
+    if (folder === 'View Files' || folder.startsWith('View Files/')) {
+      setToast({ message: 'The View Files folder is reserved for linked files.', tone: 'info' })
+      return
+    }
     markWorkspaceEdit()
     const id = createFileId()
     setFiles(prev => {
@@ -5155,13 +5239,26 @@ export default function App() {
   }, [emptyFolders, files, closedFiles])
   // New folder: asks for a name in the app's own dialog and adds an empty folder (no file).
   const createFolder = useCallback(() => setFolderPrompt({ mode: 'new' }), [])
-  const createSubfolder = useCallback(parent => setFolderPrompt({ mode: 'new', parent }), [])
-  const renameFolder = useCallback(path => setFolderPrompt({ mode: 'rename', path }), [])
+  const createSubfolder = useCallback(parent => {
+    if (parent === 'View Files' || parent.startsWith('View Files/')) return
+    setFolderPrompt({ mode: 'new', parent })
+  }, [])
+  const renameFolder = useCallback(path => {
+    if (path === 'View Files' || path.startsWith('View Files/')) {
+      setToast({ message: 'The View Files folder is reserved and cannot be renamed.', tone: 'info' })
+      return
+    }
+    setFolderPrompt({ mode: 'rename', path })
+  }, [])
   const submitFolderPrompt = useCallback(raw => {
     const prompt = folderPrompt
     setFolderPrompt(null)
     const typed = cleanFolderName(raw)
     if (!prompt || !typed) return
+    if ((prompt.parent === 'View Files' || prompt.parent?.startsWith('View Files/')) || (prompt.mode === 'rename' && (prompt.path === 'View Files' || prompt.path.startsWith('View Files/')))) {
+      setToast({ message: 'The View Files folder is reserved for linked files.', tone: 'info' })
+      return
+    }
     const name = prompt.parent ? `${prompt.parent}/${typed}` : typed
     if (prompt.mode === 'new') {
       setEmptyFolders(list => (list.includes(name) ? list : [...list, name]))
@@ -5208,6 +5305,10 @@ export default function App() {
   const handleRenameFile = useCallback(async (id, rawName) => {
     const trimmed = rawName.trim()
     const renamed = files.find(f => f.id === id)
+    if (renamed?.viewOnly) {
+      setToast({ message: 'Linked view files cannot be renamed.', tone: 'info' })
+      return
+    }
     if (!trimmed || !renamed || renamed.name === trimmed) return
     // [[Wiki links]] to the old name in other documents: offer to update them.
     const changes = renameWikiLinks(linkableFiles, renamed.name, trimmed)
@@ -5220,16 +5321,22 @@ export default function App() {
       details: changes.slice(0, 5).map(change => change.file.name).concat(changes.length > 5 ? [`and ${changes.length - 5} more`] : []),
     })
     if (!ok) return
-    const before = new Map(changes.map(change => [change.file.id, change.file.content]))
-    const after = new Map(changes.map(change => [change.file.id, change.content]))
+    const approvedChanges = []
+    for (const change of changes) {
+      if (change.file.viewOnly && !(await requestViewFileEdit(change.file))) continue
+      approvedChanges.push(change)
+    }
+    if (!approvedChanges.length) return
+    const before = new Map(approvedChanges.map(change => [change.file.id, change.file.content]))
+    const after = new Map(approvedChanges.map(change => [change.file.id, change.content]))
     const apply = map => {
       markWorkspaceEdit()
       setFiles(prev => prev.map(f => (map.has(f.id) ? { ...f, content: map.get(f.id) } : f)))
       setClosedFiles(prev => prev.map(entry => (map.has(entry.file.id) ? { ...entry, file: { ...entry.file, content: map.get(entry.file.id) } } : entry)))
     }
     apply(after)
-    setToast({ message: `Updated links in ${changes.length} document${changes.length === 1 ? '' : 's'}.`, tone: 'success', duration: 8000, action: { label: 'Undo', run: () => apply(before) } })
-  }, [files, linkableFiles, markWorkspaceEdit, askConfirm])
+    setToast({ message: `Updated links in ${approvedChanges.length} document${approvedChanges.length === 1 ? '' : 's'}.`, tone: 'success', duration: 8000, action: { label: 'Undo', run: () => apply(before) } })
+  }, [files, linkableFiles, markWorkspaceEdit, askConfirm, requestViewFileEdit])
 
   const handleFiles = useCallback(async (fileList) => {
     const incoming = Array.from(fileList || [])
@@ -5329,6 +5436,38 @@ export default function App() {
       if (error?.name !== 'AbortError') { console.error('Open file failed', error); fileInputRef.current?.click() }
     }
   }, [markWorkspaceEdit])
+
+  const handleWatchFile = useCallback(async () => {
+    if (!window.showOpenFilePicker) {
+      setToast({ message: 'Live file watching needs a browser with the File System Access API, such as desktop Chrome or Edge.', tone: 'warning' })
+      return
+    }
+    try {
+      const [handle] = await window.showOpenFilePicker({
+        multiple: false,
+        types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown'], 'text/plain': ['.txt'] } }],
+      })
+      if (!handle) return
+      const file = await handle.getFile()
+      const content = await readFileAsText(file)
+      const id = createFileId()
+      const viewName = uniqueName(`View Files/${file.name}`, [...filesRef.current, ...closedFilesRef.current.map(entry => entry.file)].map(item => item.name))
+      diskHandlesRef.current.set(id, handle)
+      diskStampRef.current.set(id, file.lastModified)
+      markWorkspaceEdit()
+      setFiles(prev => [...prev, { id, name: viewName, content, diskHandle: handle, diskSavedContent: content, viewOnly: true }])
+      setActiveFileId(id)
+      setActiveHeadingId(null)
+      setMobileTab('preview')
+      setViewWithTransition('preview')
+      setToast({ message: `Watching “${file.name}” for changes. ReadMe checks every 5 seconds and when you return to the app.`, tone: 'success', duration: 6000 })
+    } catch (error) {
+      if (error?.name !== 'AbortError') {
+        console.error('Watch file failed', error)
+        setToast({ message: 'Could not link this file. Check its format and access permissions, then try again.', tone: 'warning' })
+      }
+    }
+  }, [markWorkspaceEdit, setViewWithTransition])
 
   const handleSaveInPlace = useCallback(async () => {
     if (!activeFile) return
@@ -5535,11 +5674,17 @@ export default function App() {
   // (only copies nobody changed there). Files opened from disk stay on disk. Asks first in the
   // app's own dialog; the toast offers Undo. `folder` deletes a whole folder (and its empty sub-folders).
   const deleteEntries = useCallback(async (ids, { folder } = {}) => {
+    if (folder === 'View Files' || folder?.startsWith('View Files/')) {
+      setToast({ message: 'Linked view files stay in the View Files folder and cannot be deleted.', tone: 'info' })
+      return false
+    }
     const entries = ids.map(id => {
       const openIndex = files.findIndex(file => file.id === id)
       const closedEntry = closedFiles.find(entry => entry.file.id === id)
       return { id, openIndex, closedEntry, file: openIndex >= 0 ? files[openIndex] : closedEntry?.file }
-    }).filter(entry => entry.file)
+    }).filter(entry => entry.file && !entry.file.viewOnly)
+    const protectedCount = ids.filter(id => files.find(file => file.id === id)?.viewOnly || closedFiles.find(entry => entry.file.id === id)?.file.viewOnly).length
+    if (protectedCount) setToast({ message: 'Linked view files cannot be deleted.', tone: 'info' })
     const removedFolders = folder ? emptyFolders.filter(item => item === folder || item.startsWith(`${folder}/`)) : []
     if (!entries.length && !removedFolders.length) return
     const syncConnected = Boolean(syncFolder?.handle && syncFolder.status === 'connected')
@@ -5655,9 +5800,12 @@ export default function App() {
     return [...without, ...saved.filter(key => !without.includes(key))]
   }
   const reorderFileItem = useCallback((sourceId, targetId, placeAfter, displayed = []) => {
+    const protectedIds = new Set([...files, ...closedFiles.map(entry => entry.file)].filter(file => file.viewOnly).map(file => file.id))
+    if (protectedIds.has(sourceId) || protectedIds.has(targetId)) return
     setItemOrder(prev => ({ ...prev, files: applyOrder(prev.files, displayed, sourceId, targetId, placeAfter) }))
-  }, [])
+  }, [files, closedFiles])
   const reorderFolderItem = useCallback((sourcePath, targetPath, placeAfter, displayed = []) => {
+    if (sourcePath === 'View Files' || sourcePath.startsWith('View Files/') || targetPath === 'View Files' || targetPath.startsWith('View Files/')) return
     setItemOrder(prev => ({ ...prev, folders: applyOrder(prev.folders, displayed, sourcePath, targetPath, placeAfter) }))
   }, [])
 
@@ -5686,9 +5834,26 @@ export default function App() {
       }))
       markWorkspaceEdit()
     }
-    apply(changes, true)
-    setToast({ message, tone: 'success', duration: 6000, action: { label: 'Undo', run: () => apply(before, false) } })
-  }, [markWorkspaceEdit])
+    const applyChanges = async () => {
+      const approved = new Map(changes)
+      for (const [id] of changes) {
+        const file = linkableFiles.find(item => item.id === id)
+        if (file?.viewOnly && !(await requestViewFileEdit(file))) approved.delete(id)
+      }
+      if (!approved.size) return
+      apply(approved, true)
+      setToast({ message, tone: 'success', duration: 6000, action: { label: 'Undo', run: () => apply(before, false) } })
+    }
+    const hasUnapprovedLinkedFile = [...changes.keys()].some(id => {
+      const file = linkableFiles.find(item => item.id === id)
+      return file?.viewOnly && !viewFileEdits.has(id)
+    })
+    if (hasUnapprovedLinkedFile) applyChanges()
+    else {
+      apply(changes, true)
+      setToast({ message, tone: 'success', duration: 6000, action: { label: 'Undo', run: () => apply(before, false) } })
+    }
+  }, [linkableFiles, viewFileEdits, requestViewFileEdit, markWorkspaceEdit])
   const restoreRecoverySnapshot = useCallback(async (fileId, snapshot) => {
     const file = linkableFiles.find(item => item.id === fileId)
     if (!file || !snapshot) return
@@ -5776,6 +5941,7 @@ export default function App() {
   const saveProperties = useCallback(async (id, next, message = 'Properties saved.') => {
     const file = files.find(item => item.id === id)
     if (!file) return
+    if (file.viewOnly && !viewFileEdits.has(id) && !(await requestViewFileEdit(file))) return
     if (id === activeFileId) {
       const ta = textareaRef.current
       if (ta && view !== 'preview' && (ta.applyEdit || (ta instanceof HTMLTextAreaElement && ta.value === file.content))) {
@@ -5790,7 +5956,7 @@ export default function App() {
       }
     }
     changeDocuments(new Map([[id, next]]), message)
-  }, [files, activeFileId, view, changeDocuments])
+  }, [files, activeFileId, view, viewFileEdits, requestViewFileEdit, changeDocuments])
 
   // ── Images panel ────────────────────────────────────────────
   const [imagesOpen, setImagesOpen] = useState(false)
@@ -5897,6 +6063,7 @@ export default function App() {
   const renameFileFromTree = useCallback(async id => {
     const file = files.find(item => item.id === id)
     if (!file) return
+    if (file.viewOnly) return
     const { dir, stem, ext } = splitFileName(file.name)
     const taken = new Set([...files, ...closedFiles.map(entry => entry.file)].filter(item => item.id !== id).map(item => item.name.toLowerCase()))
     const value = await askText({
@@ -6521,6 +6688,7 @@ ${fontCss}
     { id: 'upload', label: 'Open files…', hint: 'Action', icon: Upload, run: handleOpenDiskFiles },
     { id: 'url-import', label: 'Import Markdown from URL…', hint: 'Action', icon: Globe, run: handleImportUrl },
     ...(activeFile ? [{ id: 'save-in-place', label: 'Save file in place…', hint: 'Disk', icon: Save, run: handleSaveInPlace }] : []),
+    ...(activeFile && (activeFile.diskHandle || diskHandlesRef.current.has(activeFile.id)) ? [{ id: 'refresh-disk-file', label: 'Refresh current file from disk', hint: 'Disk', icon: RefreshCw, run: () => refreshDiskFile(activeFile.id) }] : []),
     { id: 'fullscreen', label: isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen', hint: 'View', icon: isFullscreen ? Minimize2 : Maximize2, run: toggleFullscreen },
     { id: 'reading-font', label: `Next reading font (now ${activeFont.label})`, hint: 'Reading', icon: Type, run: cycleDocFont },
     { id: 'keep-awake', label: keepAwake ? 'Allow screen to sleep' : 'Keep screen awake while reading', hint: 'Reading', icon: keepAwake ? MonitorUp : MonitorDown, run: () => setKeepAwake(value => !value) },
@@ -6589,7 +6757,7 @@ ${fontCss}
       { id: 'dl-zip', label: `Export All Files (${files.length}) as ZIP`, hint: 'Export', icon: FileArchive, run: handleExportZip },
     ] : []),
   ], [
-    handleNewFile, appInstall.status, handleInstallApp, previewEditOn, activeFileId, startTour, handleOpenDiskFiles, handleImportUrl, readerPrefs.width, highContrast, theme, isDark,
+    handleNewFile, appInstall.status, handleInstallApp, previewEditOn, activeFileId, startTour, handleOpenDiskFiles, handleImportUrl, readerPrefs.width, highContrast, theme, isDark, refreshDiskFile,
     toggleTheme, toggleHighContrast, syncScroll, activeFile, files.length, view, handleDownload, openReadmeDialog,
     handleExportHtml, handleExportConfluence, handleCopyConfluence, handleExportSlides, openTableEditor, openPdfDialog, handleExportDocx, handleCopyShareLink, handleExportZip, canReopen, handleReopenClosed, handleTogglePin, handleCloseOthers,
     headings.length, focusSection, exitSectionFocus, startSectionFocus, content, handleFormatTables, openRecovery,
@@ -6686,7 +6854,7 @@ ${fontCss}
           <div className="flex items-center gap-1 justify-self-end shrink-0">
             <input ref={fileInputRef} type="file" accept=".md,.markdown,.txt,.docx,.html,.htm" multiple className="hidden"
               onChange={e => { handleFiles(e.target.files); e.target.value = '' }} />
-            <NewFileButton onNew={handleNewFile} onTemplate={handleCreateFromTemplate} templates={allTemplates} onManageTemplates={() => setTemplatesOpen(true)} onWriteReadme={() => openReadmeDialog('write')} />
+            <NewFileButton onNew={handleNewFile} onTemplate={handleCreateFromTemplate} onWatchFile={handleWatchFile} templates={allTemplates} onManageTemplates={() => setTemplatesOpen(true)} onWriteReadme={() => openReadmeDialog('write')} />
             <UploadMenuButton onOpen={handleOpenDiskFiles} onImportUrl={handleImportUrl} />
             <DownloadMenuButton
               disabled={!activeFile}
@@ -6785,6 +6953,7 @@ ${fontCss}
         onDownload={handleDownloadFile}
         onReopenClosed={handleReopenClosed}
         onDelete={handleDeleteFile}
+        onWatchFile={handleWatchFile}
         fileTreeOpen={fileTreeOpen}
         onToggleFileTree={() => setFileTreeOpen(open => !open)}
         onOpenTasks={() => setTasksOpen(true)}
@@ -6839,6 +7008,7 @@ ${fontCss}
             onNewSubfolder={createSubfolder}
             onRenameFile={renameFileFromTree}
             onTogglePin={handleTogglePin}
+            onRemoveViewFile={removeViewFile}
             canPin={files.filter(file => file.pinned).length < MAX_PINNED}
             fileOrder={itemOrder.files}
             folderOrder={itemOrder.folders}
@@ -6873,13 +7043,21 @@ ${fontCss}
                 borderRight: '1px solid var(--border)',
               }}
             >
-              {/* Formatting toolbar */}
-              <FormattingToolbar
+              {/* Linked view files start behind an explicit edit warning. */}
+              {!canEditActiveFile ? (
+                <div className="linked-view-file-bar">
+                  <HardDrive size={14} aria-hidden="true" />
+                  <div><strong>View Files</strong><span>Editing requires your confirmation</span></div>
+                  <button type="button" className="linked-view-file-review-button" onClick={() => requestViewFileEdit(activeFile)}><TriangleAlert size={13} />Edit file…</button>
+                  <button type="button" className="fmt-btn" onClick={() => refreshDiskFile(activeFile.id)} data-tip="Refresh linked file from disk" aria-label="Refresh linked file from disk"><RefreshCw size={13} /></button>
+                </div>
+              ) : <FormattingToolbar
                 textareaRef={textareaRef}
                 onOpenTable={() => openTableEditor()}
                 templates={allTemplates}
                 onManageTemplates={() => setTemplatesOpen(true)}
                 onFindReplace={() => { setFindOpen(true); setFindKey(k => k + 1) }}
+                onRefreshDisk={activeFile.diskHandle || diskHandlesRef.current.has(activeFile.id) ? () => refreshDiskFile(activeFile.id) : undefined}
                 onWriteReadme={() => openReadmeDialog(activeFile ? 'edit' : 'write')}
                 aiEditMode={Boolean(activeFile && aiWriter)}
                 aiHidden={hideAi}
@@ -6887,7 +7065,7 @@ ${fontCss}
                 content={content}
                 onChange={updateActiveContent}
                 onCreateFromTemplate={handleCreateFromTemplate}
-              />
+              />}
 
               {/* Stats bar */}
               <div className="no-print shrink-0 flex items-center justify-between px-4 py-1.5 surface-toolbar"
@@ -7024,6 +7202,14 @@ ${fontCss}
                 onMouseUp={refreshSlash}
                 onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setSlash(null); setWiki(null) } }}
               >
+              {!canEditActiveFile ? (
+                <div className="linked-view-file-notice" role="note">
+                  <div className="linked-view-file-notice-icon"><HardDrive size={18} /></div>
+                  <h2>Linked file is protected</h2>
+                  <p>This document stays in the <strong>View Files</strong> folder. Review it here without changing your linked file.</p>
+                  <button type="button" className="linked-view-file-review-button" onClick={() => requestViewFileEdit(activeFile)}><TriangleAlert size={14} />Review edit warning…</button>
+                </div>
+              ) : <>
               {/* Editor: CodeMirror (opt-in) or a plain textarea */}
               {editorPrefs.engine === 'code' ? (
                 <div className="flex-1 min-h-0 overflow-hidden grid-pattern code-editor-pane" style={{ background: 'var(--bg-editor)' }}>
@@ -7061,6 +7247,7 @@ ${fontCss}
                 />
               </div>
               )}
+              </>}
               </div>
               {wiki && (
                 <SlashMenu
@@ -7145,13 +7332,16 @@ ${fontCss}
                   </div>
                   <button
                     type="button"
-                    onClick={() => setPreviewEditOn(on => !on)}
+                    onClick={() => {
+                      if (canEditActiveFile) setPreviewEditOn(on => !on)
+                      else requestViewFileEdit(activeFile).then(approved => { if (approved) setPreviewEditOn(true) })
+                    }}
                     disabled={!activeFile}
-                    aria-pressed={previewEditOn}
-                    data-tooltip={previewEditOn ? 'Stop editing in the preview' : 'Edit in preview: click any paragraph, heading or list item to change it'}
+                    aria-pressed={canEditActiveFile && previewEditOn}
+                    data-tooltip={!canEditActiveFile ? 'Confirm before editing this linked file' : previewEditOn ? 'Stop editing in the preview' : 'Edit in preview: click any paragraph, heading or list item to change it'}
                     aria-label="Edit in preview"
-                    className={`btn-icon !p-1 disabled:opacity-40${previewEditOn ? ' is-active' : ''}`}
-                    style={{ color: previewEditOn ? 'var(--accent)' : 'var(--text-4)', background: previewEditOn ? 'var(--accent-soft)' : 'transparent' }}
+                    className={`btn-icon !p-1 disabled:opacity-40${canEditActiveFile && previewEditOn ? ' is-active' : ''}`}
+                    style={{ color: canEditActiveFile && previewEditOn ? 'var(--accent)' : 'var(--text-4)', background: canEditActiveFile && previewEditOn ? 'var(--accent-soft)' : 'transparent' }}
                   >
                     <Pencil size={12} />
                     {view === 'preview' && <span className="reader-toolbar-label text-[10px] font-medium whitespace-nowrap">{previewEditOn ? 'Editing' : 'Edit'}</span>}

@@ -232,6 +232,66 @@ describe('advanced browser features', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('protects linked view files and manually refreshes even when their timestamp is unchanged', async () => {
+    let diskText = '# First version'
+    const handle = {
+      kind: 'file', name: 'agent-notes.md',
+      queryPermission: vi.fn(async () => 'granted'),
+      getFile: vi.fn(async () => {
+        const file = new File([diskText], 'agent-notes.md')
+        Object.defineProperty(file, 'lastModified', { value: 7 })
+        return file
+      }),
+    }
+    window.showOpenFilePicker = vi.fn(async () => [handle])
+    installApp()
+
+    const tray = screen.getByRole('navigation', { name: 'Files and commands' })
+    const leadingActions = [...tray.querySelectorAll('button')].slice(0, 4).map(button => button.getAttribute('aria-label'))
+    expect(leadingActions).toEqual(['Show file tree', 'Library: all documents', 'New File', 'Watch a file from this device'])
+    fireEvent.click(screen.getByRole('button', { name: 'Watch a file from this device' }))
+    expect(window.showOpenFilePicker).toHaveBeenCalledWith(expect.objectContaining({ multiple: false }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show file tree' }))
+    const tree = await screen.findByRole('tree', { name: 'Files' })
+
+    const linkedFile = await within(tree).findByRole('treeitem', { name: 'View Files/agent-notes.md' })
+    expect(within(linkedFile).queryByRole('button', { name: /Delete/ })).toBeNull()
+    expect(within(linkedFile).queryByRole('button', { name: /Rename/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Library: all documents' }))
+    const library = await screen.findByRole('dialog', { name: 'Library' })
+    fireEvent.click(within(library).getByRole('button', { name: 'Open folder View Files' }))
+    expect(within(library).getByRole('checkbox', { name: /Linked file.*cannot be moved or deleted/ })).toBeDisabled()
+    fireEvent.click(within(library).getByRole('button', { name: 'Close library' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editor' }))
+    const reviewButton = await screen.findByRole('button', { name: 'Review edit warning…' })
+    expect(reviewButton).toHaveClass('linked-view-file-review-button')
+    fireEvent.click(reviewButton)
+    let warning = await screen.findByRole('alertdialog', { name: 'Edit this linked file?' })
+    expect(within(warning).getByText(/only when you choose Save file in place/)).toBeInTheDocument()
+    fireEvent.click(within(warning).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit in preview' }))
+    warning = await screen.findByRole('alertdialog', { name: 'Edit this linked file?' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable editing' }))
+
+    diskText = '# Agent updated this'
+    fireEvent.click(screen.getByRole('button', { name: 'Open command palette' }))
+    const palette = await screen.findByRole('dialog', { name: 'Command palette' })
+    fireEvent.change(within(palette).getByRole('combobox', { name: 'Search files, headings and commands' }), { target: { value: 'Refresh current file from disk' } })
+    fireEvent.click(await within(palette).findByRole('option', { name: /Refresh current file from disk/ }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Agent updated this' })).toBeInTheDocument())
+    expect(await screen.findByText(/Refreshed “View Files\/agent-notes.md” from disk/)).toBeInTheDocument()
+
+    fireEvent.click(within(linkedFile).getByRole('button', { name: 'Remove agent-notes.md from View Files' }))
+    const removeDialog = await screen.findByRole('alertdialog', { name: 'Remove from View Files?' })
+    expect(within(removeDialog).getByText(/original file on your device will not be changed or deleted/i)).toBeInTheDocument()
+    fireEvent.click(within(removeDialog).getByRole('button', { name: 'Remove from ReadMe' }))
+    await waitFor(() => expect(within(tree).queryByRole('treeitem', { name: 'View Files/agent-notes.md' })).toBeNull())
+    expect(await (await handle.getFile()).text()).toBe('# Agent updated this')
+    expect(await screen.findByText(/file on your device was left untouched/i)).toBeInTheDocument()
+  })
+
   it('duplicates an open file into a new independent tab', async () => {
     installApp()
     fireEvent.click(document.querySelector('[data-tip="Duplicate Welcome.md"]'))
@@ -1377,6 +1437,7 @@ describe('advanced browser features', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New file options' }))
     const newMenu = await screen.findByRole('menu', { name: 'New file' })
     expect(within(newMenu).getByRole('menuitem', { name: /Blank file/ })).toBeInTheDocument()
+    expect(within(newMenu).getByRole('menuitem', { name: /Watch a file/ })).toBeInTheDocument()
     fireEvent.click(within(newMenu).getByRole('menuitem', { name: /Changelog/ }))
     await waitFor(() => expect(screen.getByRole('tab', { selected: true }).getAttribute('aria-label')).toMatch(/changelog/i))
     expect(screen.queryByRole('menu', { name: 'New file' })).toBeNull()

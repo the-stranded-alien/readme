@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { BookOpenText, FilePlus, LayoutTemplate, Settings2 } from '../icons'
+import { BookOpenText, FilePlus, LayoutTemplate, RefreshCw, Settings2 } from '../icons'
 
 /**
  * Template picker rendered in a portal (so toolbars with overflow can't clip
  * it), positioned under `anchorRef` and kept inside the viewport.
  */
-export default function TemplateMenu({ anchorRef, templates, onPick, onBlank, onWriteReadme, writeLabel = 'Write a README…', writeDescription = 'Create a README, guide, reference, or notes', onManage, onClose, align = 'right', label = 'Templates' }) {
+export default function TemplateMenu({ anchorRef, templates, onPick, onBlank, onWatchFile, onWriteReadme, writeLabel = 'Write a README…', writeDescription = 'Create a README, guide, reference, or notes', onManage, onClose, align = 'right', label = 'Templates' }) {
   const ref = useRef(null)
 
   useLayoutEffect(() => {
@@ -54,13 +54,19 @@ export default function TemplateMenu({ anchorRef, templates, onPick, onBlank, on
           <span className="template-menu-text"><strong>Blank file</strong><span>Start from an empty document</span></span>
         </button>
       )}
+      {onWatchFile && (
+        <button type="button" role="menuitem" className="template-menu-item" onClick={() => { onClose(); onWatchFile() }}>
+          <span className="template-menu-icon is-plain"><RefreshCw size={14} /></span>
+          <span className="template-menu-text"><strong>Watch a file…</strong><span>Keep a Markdown file from this device updated here</span></span>
+        </button>
+      )}
       {onWriteReadme && (
         <button type="button" role="menuitem" className="template-menu-item" onClick={() => { onClose(); onWriteReadme() }}>
           <span className="template-menu-icon is-write"><BookOpenText size={14} /></span>
           <span className="template-menu-text"><strong>{writeLabel}</strong><span>{writeDescription}</span></span>
         </button>
       )}
-      {(onBlank || onWriteReadme) && <div className="template-menu-heading">From a template</div>}
+      {(onBlank || onWatchFile || onWriteReadme) && <div className="template-menu-heading">From a template</div>}
       {templates.map(template => (
         <button key={template.id} type="button" role="menuitem" className="template-menu-item" onClick={() => { onClose(); onPick(template) }}>
           <span className="template-menu-icon"><LayoutTemplate size={14} /></span>

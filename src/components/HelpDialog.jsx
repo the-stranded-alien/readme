@@ -10,7 +10,7 @@ const HELP_SECTIONS = [
     id: 'start', title: 'Getting started',
     items: [
       ['Open files', 'Click Upload, drop .md files anywhere on the window, or open a whole folder. The arrow next to Upload also imports Markdown or a web page from a URL. Files you open from your computer can be saved straight back to disk.'],
-      ['Create a file', 'Click New for a blank file, or the arrow next to it to start from a template or write a README from a description.'],
+      ['Create a file', 'Click New for a blank file, or the arrow next to it to start from a template, watch a Markdown file on this device for outside changes, or write a README from a description. Watched files stay in the protected View Files folder.'],
       ['Views', `Switch between Editor, Split, Focus, Preview and Present with the switcher at the top. ${shortcut('K')} opens the command palette, where every action can be searched. Search there for a document or action and save a query to reopen it later from the palette.`],
       ['Tour and tips', 'New to ReadMe? “Take the tour” (here, on the start screen, or in the command palette) points out the main controls in about a minute — use the arrow keys or Next, and Esc to close. ReadMe also shows a few one-time tips (never more than one per visit); turn them off in Settings → Features → Show tips. After an update, a “What’s new” card lists what changed, with “Show me” buttons.'],
       ['Saving', `Everything is saved in your browser automatically. ${shortcut('S')} saves all files right away, including files opened from disk.`],
@@ -25,7 +25,7 @@ const HELP_SECTIONS = [
       ['Delete', 'Right-click a tab (or use the trash icon in the Files panel) → Delete permanently. You can undo it from the notice.'],
       ['Compare', 'The compare button in the tab bar (or right-click a tab → Compare) shows the differences between two files side by side. You can also drag a tab onto the compare button.'],
       ['History', 'The clock icon above the editor lists earlier versions of the file; restore any of them.'],
-      ['Outside changes', 'If a file you opened from disk changes in another app, ReadMe offers to reload it, compare, or keep your version.'],
+      ['Outside changes', 'Choose New → Watch a file to keep a Markdown file from this device open and updated. It stays in the protected View Files folder and cannot be moved, renamed or deleted. ReadMe checks for changes every 5 seconds and when you return to the app; use Refresh linked file from disk in the editor toolbar or command palette to check now. Before editing, ReadMe asks you to confirm; edits stay in ReadMe until you choose Save file in place. If it changed both here and on disk, compare the versions and choose which to keep.'],
     ],
   },
   {
