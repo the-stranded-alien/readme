@@ -414,6 +414,37 @@ export async function writeReadmeWithAi(prompt, { mode = 'write', existingConten
   }
 }
 
+const SELECTION_ACTIONS = {
+  explain: 'Explain the selected passage in clearer, simpler language while preserving its meaning and Markdown structure.',
+  rewrite: 'Rewrite the selected passage for clarity and flow while preserving its meaning, facts, and Markdown structure.',
+  expand: 'Expand the selected passage with useful detail implied by its existing facts. Do not invent facts; preserve Markdown structure.',
+  shorten: 'Shorten the selected passage while preserving its essential meaning, facts, and Markdown structure.',
+  tone: 'Change the tone of the selected passage to the requested tone while preserving its meaning, facts, and Markdown structure.',
+}
+
+/** Transform only selected Markdown, locally, so the caller can replace that exact source range. */
+export async function transformSelectionWithAi(text, { action = 'rewrite', tone = 'neutral', customInstructions = '', onProgress, onStatus, signal } = {}) {
+  if (!text.trim()) throw new Error('Select some text first.')
+  if (!SELECTION_ACTIONS[action]) throw new Error('Choose a supported text action.')
+  const toneText = { neutral: 'neutral and direct', friendly: 'friendly and approachable', professional: 'professional and polished', academic: 'academic and precise' }[tone] || 'neutral and direct'
+  const guide = 'You edit a selected Markdown passage. Return only the replacement text, without code fences or explanations. Preserve any Markdown markup that still applies.'
+  const instruction = `${SELECTION_ACTIONS[action]}${action === 'tone' ? ` Use a ${toneText} tone.` : ''}${customInstructions.trim() ? ` Additional instructions: ${customInstructions.trim()}` : ''}`
+  const request = `${instruction}\n\nSelected Markdown:\n${text}`
+  if ('LanguageModel' in scope) {
+    const session = await createSession(scope.LanguageModel, {
+      initialPrompts: [{ role: 'system', content: guide }],
+      expectedInputs: [{ type: 'text', languages: ['en'] }],
+      expectedOutputs: [{ type: 'text', languages: ['en'] }],
+    }, { onProgress, onStatus, signal })
+    try { return stripOuterFence(await session.prompt(request, { signal })) } finally { session.destroy?.() }
+  }
+  if ('Writer' in scope) {
+    const writer = await createSession(scope.Writer, { tone: writerTone(tone), format: 'markdown', length: 'medium', sharedContext: `${guide} ${instruction}`, expectedInputLanguages: ['en'], outputLanguage: 'en' }, { onProgress, onStatus, signal })
+    try { return stripOuterFence(await writer.write(request, { signal })) } finally { writer.destroy?.() }
+  }
+  throw new Error('On-device AI writing is unavailable in this browser.')
+}
+
 /** Models sometimes wrap the whole answer in ```markdown fences; unwrap that. */
 function stripOuterFence(text) {
   const match = /^\s*```(?:markdown|md)?\s*\n([\s\S]*?)(?:\n```\s*)?$/.exec(text)

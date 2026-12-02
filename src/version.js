@@ -5,9 +5,18 @@
  * fine; skip small fixes), newest first, keeping every version. `show` (optional) is a command-palette
  * id for the “Show me” button in the What's new card. See Guidelines.md.
  */
-export const APP_VERSION = '4.2'
+export const APP_VERSION = '4.3'
 
 export const RELEASES = [
+  {
+    version: '4.3',
+    date: '2026-12-02',
+    notes: [
+      'AI prompts can use selected workspace context, including document title, selected text, headings and front matter, with controls for what each prompt receives.',
+      'Review AI document edits as a diff, keep or skip individual changes, and preserve the original with an undoable snapshot.',
+      'Reuse recent AI prompts and favorites, and run on-device AI actions on selected text while leaving surrounding Markdown intact.',
+    ],
+  },
   {
     version: '4.2',
     date: '2026-12-02',

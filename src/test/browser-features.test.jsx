@@ -8,6 +8,8 @@ import App from '../App.jsx'
 import DashboardDialog from '../components/DashboardDialog.jsx'
 import WriteReadmeDialog from '../components/WriteReadmeDialog.jsx'
 import AiPromptSettings from '../components/AiPromptSettings.jsx'
+import AiEditPreviewDialog from '../components/AiEditPreviewDialog.jsx'
+import AiSelectionDialog from '../components/AiSelectionDialog.jsx'
 import { DEFAULT_AI_PROMPTS, normalizeAiPrompts } from '../aiPrompts.js'
 import { healthIssues } from '../dashboardHealth.js'
 import { decodeWorkspaceSyncData, encodeWorkspaceSyncData, mergeWorkspaceSyncData } from '../workspaceSyncData.js'
@@ -120,7 +122,7 @@ describe('advanced browser features', () => {
     const base = {
       dashboards: [{ id: 'project', title: 'Project', createdAt: 1 }],
       dailyNotes: [{ id: 'old-note', text: 'Keep this', createdAt: 1 }],
-      annotations: [], customTemplates: [], aiPrompts: [], emptyFolders: ['Archive'],
+      annotations: [], customTemplates: [], aiPrompts: [], aiPromptHistory: [], emptyFolders: ['Archive'],
       readingBookmarks: { docA: { progress: 10 }, docB: { progress: 20 } }, sectionBookmarks: {}, itemOrder: {},
     }
     const local = {
@@ -128,18 +130,21 @@ describe('advanced browser features', () => {
       dashboards: [{ id: 'project', title: 'Renamed project', createdAt: 1, updatedAt: 20 }],
       dailyNotes: [{ id: 'local-note', text: 'From this device', createdAt: 30 }],
       aiPrompts: [{ id: 'local-prompt', action: 'write', name: 'Local', instructions: 'Local prompt', updatedAt: 20 }],
+      aiPromptHistory: [{ id: 'local-recent', action: 'write', promptId: 'builtin-write', name: 'Write', text: 'Local recent', at: 20 }],
       emptyFolders: [], readingBookmarks: { docA: { progress: 25 } },
     }
     const remote = {
       ...base,
       dailyNotes: [...base.dailyNotes, { id: 'remote-note', text: 'From another device', createdAt: 40 }],
       aiPrompts: [{ id: 'remote-prompt', action: 'edit', name: 'Remote', instructions: 'Remote prompt', updatedAt: 30 }],
+      aiPromptHistory: [{ id: 'remote-recent', action: 'edit', promptId: 'builtin-edit', name: 'Edit', text: 'Remote recent', at: 30 }],
       emptyFolders: ['Archive', 'Drafts'], readingBookmarks: { docA: { progress: 10 }, docB: { progress: 20 } },
     }
     const merged = mergeWorkspaceSyncData(local, remote, base)
     expect(merged.dashboards[0].title).toBe('Renamed project')
     expect(merged.dailyNotes.map(note => note.id)).toEqual(expect.arrayContaining(['local-note', 'remote-note']))
     expect(merged.aiPrompts.map(prompt => prompt.id)).toEqual(expect.arrayContaining(['local-prompt', 'remote-prompt']))
+    expect(merged.aiPromptHistory.map(prompt => prompt.id)).toEqual(expect.arrayContaining(['local-recent', 'remote-recent']))
     expect(merged.emptyFolders).toEqual(['Drafts'])
     expect(merged.readingBookmarks).toEqual({ docA: { progress: 25 } })
   })
@@ -2169,6 +2174,30 @@ describe('advanced browser features', () => {
     await waitFor(() => expect(JSON.parse(localStorage.getItem('readme-ai-prompts'))[0].instructions).toBe('Use active voice and keep paragraphs short.'))
   })
 
+  it('lets users skip individual AI edit changes before applying the rest', () => {
+    const onApply = vi.fn()
+    const original = '# Notes\n\nKeep this.\n\nOld phrase.\n'
+    const revised = '# Notes\n\nKeep this.\n\nNew phrase.\n'
+    render(<AiEditPreviewDialog fileName="Notes.md" original={original} revised={revised} onApply={onApply} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Keep AI change 1' }))
+    fireEvent.click(document.querySelector('.ai-edit-preview-dialog .pdf-dialog-primary'))
+    expect(onApply).toHaveBeenCalledWith(original)
+  })
+
+  it('previews an on-device action for selected text before replacing the selection', async () => {
+    vi.stubGlobal('LanguageModel', {
+      availability: async () => 'available',
+      create: async () => ({ prompt: async () => 'A simpler sentence.', destroy: vi.fn() }),
+    })
+    const onApply = vi.fn()
+    render(<AiSelectionDialog selectedText="A complex sentence." promptRange={{ from: 0, to: 20, fileId: 'doc' }} prompts={DEFAULT_AI_PROMPTS} onApply={onApply} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Rewrite' }))
+    const replacement = await screen.findByRole('textbox', { name: 'Suggested replacement' })
+    expect(replacement).toHaveValue('A simpler sentence.')
+    fireEvent.click(screen.getByRole('button', { name: 'Replace selection' }))
+    expect(onApply).toHaveBeenCalledWith('A simpler sentence.', { from: 0, to: 20, fileId: 'doc' }, 'A complex sentence.')
+  })
+
   it('streams a README from the on-device AI writer into a new file', async () => {
     vi.stubGlobal('Writer', {
       availability: async () => 'available',
@@ -2267,6 +2296,8 @@ describe('advanced browser features', () => {
     expect(within(dialog).getByRole('tab', { name: 'Edit current', selected: true })).toBeInTheDocument()
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Editing instructions' }), { target: { value: 'Make the explanation clearer.' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Edit document' }))
+    const review = await screen.findByRole('dialog', { name: 'Review AI edit' })
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply selected changes' }))
     await waitFor(() => expect(document.querySelector('textarea.editor-textarea').value).toBe('# A clearer title\n\nA tighter explanation.\n'), { timeout: 4000 })
   })
 

@@ -1,6 +1,6 @@
 import { syncPath } from './folderSync'
 
-const ARRAY_FIELDS = ['dashboards', 'dailyNotes', 'annotations', 'customTemplates', 'aiPrompts']
+const ARRAY_FIELDS = ['dashboards', 'dailyNotes', 'annotations', 'customTemplates', 'aiPrompts', 'aiPromptHistory']
 const OBJECT_FIELDS = ['readingBookmarks', 'sectionBookmarks', 'itemOrder']
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)

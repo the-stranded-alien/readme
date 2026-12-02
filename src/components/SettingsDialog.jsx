@@ -161,7 +161,7 @@ export default function SettingsDialog({
   initialSection = 'workspace', settings, onChange, fileCount,
   onBackup, onRestore, onExportZip, appInstall, density, onDensity, highContrast, onHighContrast,
   appearanceExtra, workspaceExtra, presentationExtra, petExtra, onClose,
-  aiPrompts = [], onAiPromptsChange,
+  aiPrompts = [], onAiPromptsChange, aiPromptHistory = [], onAiPromptHistoryChange,
 }) {
   const [section, setSection] = useState(SECTIONS.some(item => item.id === initialSection) ? initialSection : 'workspace')
   const closeRef = useRef(null)
@@ -256,7 +256,7 @@ export default function SettingsDialog({
             {section === 'ai' && (
               <>
                 <h3>AI prompts</h3>
-                <AiPromptSettings prompts={aiPrompts} onChange={onAiPromptsChange} />
+                <AiPromptSettings prompts={aiPrompts} onChange={onAiPromptsChange} history={aiPromptHistory} onHistoryChange={onAiPromptHistoryChange} />
               </>
             )}
             {section === 'storage' && (

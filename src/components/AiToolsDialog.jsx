@@ -4,6 +4,7 @@ import {
   REVIEW_KINDS, TRANSLATION_LANGUAGES, aiSupport, applyCorrections, detectLanguage, proofread, reviewWriting, summarize, translateMarkdown,
 } from '../onDeviceAi'
 import PickerDropdown from './PickerDropdown'
+import { materializeAiPrompt } from '../aiPromptContext'
 
 const TABS = [
   { id: 'summarize', label: 'Summarize', icon: Sparkles, needs: 'summarizer' },
@@ -31,7 +32,7 @@ const SUMMARY_FORMATS = [
  * Summarize / translate / proofread the current document with Chrome's
  * built-in, on-device models. Only the features the browser supports show up.
  */
-export default function AiToolsDialog({ fileName, markdown, renderMarkdown, initialTab, aiPrompts = [], savedReview, onReviewChange, onInsertSummary, onCreateFile, onApplyText, onReveal, onClose }) {
+export default function AiToolsDialog({ fileName, markdown, renderMarkdown, initialTab, aiPrompts = [], promptHistory = [], promptContext = {}, onPromptUse, savedReview, onReviewChange, onInsertSummary, onCreateFile, onApplyText, onReveal, onClose }) {
   const support = useMemo(() => aiSupport(), [])
   // Every tool is listed; ones this browser can't run explain why instead.
   const tabs = TABS
@@ -49,6 +50,7 @@ export default function AiToolsDialog({ fileName, markdown, renderMarkdown, init
   const [summaryFormat, setSummaryFormat] = useState('markdown')
   const [summaryPrompt, setSummaryPrompt] = useState('')
   const [aiPromptId, setAiPromptId] = useState('')
+  const [historyId, setHistoryId] = useState('')
   const [summary, setSummary] = useState('')
   const [targetLanguage, setTargetLanguage] = useState(() => (navigator.language || 'en').slice(0, 2) === 'en' ? 'es' : 'en')
   const [sourceLanguage, setSourceLanguage] = useState(null)
@@ -62,6 +64,7 @@ export default function AiToolsDialog({ fileName, markdown, renderMarkdown, init
   const [copied, setCopied] = useState(false)
   const availablePrompts = aiPrompts.filter(item => item.action === tab)
   const activeAiPrompt = availablePrompts.find(item => item.id === aiPromptId) || availablePrompts[0]
+  const recentPrompts = promptHistory.filter(item => item.action === tab)
   const abortRef = useRef(null)
   const closeRef = useRef(null)
 
@@ -102,10 +105,11 @@ export default function AiToolsDialog({ fileName, markdown, renderMarkdown, init
   const runSummary = () => run(async signal => {
     setSummary('')
     const result = await summarize(markdown, {
-      type: summaryType, length: summaryLength, focus: summaryFocus, format: summaryFormat, prompt: summaryPrompt, customInstructions: activeAiPrompt?.instructions || '', language: sourceLanguage || 'en', onProgress, onStatus, signal,
+      type: summaryType, length: summaryLength, focus: summaryFocus, format: summaryFormat, prompt: summaryPrompt, customInstructions: materializeAiPrompt(activeAiPrompt, promptContext), language: sourceLanguage || 'en', onProgress, onStatus, signal,
       onChunk: text => { setPreparing(false); setSummary(text) },
     })
     setSummary(result)
+    if (activeAiPrompt) onPromptUse?.({ action: 'summarize', promptId: activeAiPrompt.id, name: activeAiPrompt.name, text: summaryPrompt })
   })
   const runTranslation = () => run(async signal => {
     setTranslation('')
@@ -125,8 +129,9 @@ export default function AiToolsDialog({ fileName, markdown, renderMarkdown, init
 
   const runReview = () => run(async signal => {
     setReview(null)
-    const result = await reviewWriting(markdown, { customInstructions: activeAiPrompt?.instructions || '', onProgress, onStatus, onStep: (done, total) => { setPreparing(false); setStep({ done, total }) }, signal })
+    const result = await reviewWriting(markdown, { customInstructions: materializeAiPrompt(activeAiPrompt, promptContext), onProgress, onStatus, onStep: (done, total) => { setPreparing(false); setStep({ done, total }) }, signal })
     setReview(result.map(item => ({ ...item, accepted: Boolean(item.correction) })))
+    if (activeAiPrompt) onPromptUse?.({ action: 'review', promptId: activeAiPrompt.id, name: activeAiPrompt.name })
   })
   const reviewAccepted = review?.filter(item => item.accepted && item.correction) ?? []
 
@@ -175,6 +180,11 @@ export default function AiToolsDialog({ fileName, markdown, renderMarkdown, init
           )}
           {tab === 'summarize' && supported && (
             <>
+              {recentPrompts.length > 0 && <label className="ai-prompt-select"><span>Recent prompt</span><PickerDropdown value={historyId} options={[{ value: '', label: 'Choose a recent prompt…' }, ...recentPrompts.map(item => ({ value: item.id, label: item.text || item.name || 'Saved prompt' }))]} onChange={id => {
+                setHistoryId(id)
+                const item = recentPrompts.find(entry => entry.id === id)
+                if (item) { setAiPromptId(item.promptId); setSummaryPrompt(item.text); setSummary('') }
+              }} label="Recent summary prompt" disabled={busy} className="ai-summary-picker" /></label>}
               {activeAiPrompt && <label className="ai-prompt-select"><span>AI prompt</span><PickerDropdown value={activeAiPrompt.id} options={availablePrompts.map(item => ({ value: item.id, label: item.name }))} onChange={value => { setAiPromptId(value); setSummary('') }} label="AI prompt" disabled={busy} className="ai-summary-picker" /></label>}
               <div className="ai-options ai-summary-options">
                 <label><span>Style</span><PickerDropdown value={summaryType} options={SUMMARY_TYPES} onChange={value => { setSummaryType(value); setSummary('') }} label="Summary style" disabled={busy} className="ai-summary-picker" /></label>
@@ -226,6 +236,11 @@ export default function AiToolsDialog({ fileName, markdown, renderMarkdown, init
 
           {tab === 'review' && supported && (
             <>
+            {recentPrompts.length > 0 && <label className="ai-prompt-select"><span>Recent prompt</span><PickerDropdown value={historyId} options={[{ value: '', label: 'Choose a recent prompt…' }, ...recentPrompts.map(item => ({ value: item.id, label: item.name || 'Saved prompt' }))]} onChange={id => {
+              setHistoryId(id)
+              const item = recentPrompts.find(entry => entry.id === id)
+              if (item) { setAiPromptId(item.promptId); setReview(null) }
+            }} label="Recent review prompt" disabled={busy} className="ai-summary-picker" /></label>}
             {activeAiPrompt && <label className="ai-prompt-select"><span>AI prompt</span><PickerDropdown value={activeAiPrompt.id} options={availablePrompts.map(item => ({ value: item.id, label: item.name }))} onChange={value => { setAiPromptId(value); setReview(null) }} label="AI prompt" disabled={busy} className="ai-summary-picker" /></label>}
             {review === null ? <p className="ai-hint">Reads your paragraphs and points out hard-to-follow or long sentences, passive voice, wordy phrases, repetition, tone and inconsistent terms, with suggested rewrites. Code and tables are skipped.</p>
               : review.length === 0 ? <p className="ai-hint ai-ok"><Check size={14} /> The writing reads well. No suggestions.</p>

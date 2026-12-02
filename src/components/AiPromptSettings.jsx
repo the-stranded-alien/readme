@@ -1,10 +1,11 @@
-import { useState } from 'react'
-import { Plus, Trash2 } from '../icons'
+import { useRef, useState } from 'react'
+import { Plus, Star, Trash2 } from '../icons'
 import PickerDropdown from './PickerDropdown'
-import { AI_PROMPT_ACTIONS } from '../aiPrompts'
+import { AI_PROMPT_ACTIONS, AI_PROMPT_CONTEXTS } from '../aiPrompts'
 
-export default function AiPromptSettings({ prompts, onChange }) {
+export default function AiPromptSettings({ prompts, onChange, history = [], onHistoryChange = () => {} }) {
   const [selectedId, setSelectedId] = useState(prompts[0]?.id || '')
+  const instructionsRef = useRef(null)
   const selected = prompts.find(item => item.id === selectedId) || prompts[0]
   const update = patch => onChange(prompts.map(item => item.id === selected.id ? { ...item, ...patch } : item))
   const add = () => {
@@ -17,6 +18,19 @@ export default function AiPromptSettings({ prompts, onChange }) {
     onChange(next)
     setSelectedId(next[0]?.id || '')
   }
+  const toggleContext = id => {
+    const context = Array.isArray(selected.context) ? selected.context : []
+    update({ context: context.includes(id) ? context.filter(item => item !== id) : [...context, id] })
+  }
+  const insertToken = token => {
+    const textarea = instructionsRef.current
+    const from = textarea?.selectionStart ?? selected.instructions.length
+    const to = textarea?.selectionEnd ?? from
+    const text = `${selected.instructions.slice(0, from)}${token}${selected.instructions.slice(to)}`
+    update({ instructions: text })
+    requestAnimationFrame(() => { textarea?.focus(); textarea?.setSelectionRange(from + token.length, from + token.length) })
+  }
+  const toggleFavorite = id => onHistoryChange(history.map(item => item.id === id ? { ...item, favorite: !item.favorite } : item))
 
   if (!selected) return null
   return (
@@ -36,12 +50,33 @@ export default function AiPromptSettings({ prompts, onChange }) {
       </label>}
       <label className="templates-field ai-prompt-instructions">
         <span>Instructions</span>
-        <textarea value={selected.instructions} maxLength={4000} rows={7} onChange={event => update({ instructions: event.target.value })} aria-label="Prompt instructions" placeholder="Tell the on-device AI what to do and what to preserve." />
+        <textarea ref={instructionsRef} value={selected.instructions} maxLength={4000} rows={7} onChange={event => update({ instructions: event.target.value })} aria-label="Prompt instructions" placeholder="Tell the on-device AI what to do and what to preserve." />
       </label>
+      <div className="ai-prompt-context" aria-label="Prompt context">
+        <strong>Context this prompt can use</strong>
+        <span>Only checked details are available. Insert a token to choose where it appears; otherwise it is added after the instructions.</span>
+        <div className="ai-prompt-context-options">
+          {AI_PROMPT_CONTEXTS.map(item => <label key={item.id}>
+            <input type="checkbox" checked={Array.isArray(selected.context) && selected.context.includes(item.id)} onChange={() => toggleContext(item.id)} />
+            <span>{item.label}</span>
+            <button type="button" onClick={() => insertToken(item.token)} disabled={!Array.isArray(selected.context) || !selected.context.includes(item.id)} aria-label={`Insert ${item.label} token`}>{item.token}</button>
+          </label>)}
+        </div>
+      </div>
       <div className="ai-prompt-footer">
         <span className="settings-muted">{selected.builtin ? 'Built-in prompt · edits apply to the matching AI action' : 'Reusable prompt'}</span>
         {!selected.builtin && <button type="button" className="reader-chip danger" onClick={remove}><Trash2 size={13} />Delete prompt</button>}
       </div>
+      <section className="ai-prompt-history" aria-label="Recent AI prompts">
+        <strong>Recent prompts and favorites</strong>
+        <p className="settings-muted">Recent instructions can be reused with the currently open document. Star prompts you want to keep handy.</p>
+        {history.length === 0 ? <p className="ai-prompt-history-empty">Prompts you use will appear here.</p> : history.slice(0, 12).map(item => (
+          <div className="ai-prompt-history-row" key={item.id}>
+            <span className="ai-prompt-history-copy"><strong>{item.text || item.name || 'Saved prompt'}</strong><small>{AI_PROMPT_ACTIONS.find(action => action.id === item.action)?.label || item.action} · {new Date(item.at).toLocaleDateString()}</small></span>
+            <button type="button" className={`ai-prompt-favorite${item.favorite ? ' is-favorite' : ''}`} aria-label={item.favorite ? `Remove ${item.name || 'prompt'} from favorites` : `Add ${item.name || 'prompt'} to favorites`} aria-pressed={item.favorite} onClick={() => toggleFavorite(item.id)}><Star size={14} fill={item.favorite ? 'currentColor' : 'none'} /></button>
+          </div>
+        ))}
+      </section>
     </div>
   )
 }

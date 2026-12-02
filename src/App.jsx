@@ -100,9 +100,12 @@ import FindReplacePanel from './components/FindReplacePanel'
 import PresentationMode from './components/PresentationMode'
 import FileTree from './components/FileTree'
 import AiToolsDialog from './components/AiToolsDialog'
+import AiEditPreviewDialog from './components/AiEditPreviewDialog'
+import AiSelectionDialog from './components/AiSelectionDialog'
 import { aiSupport, canWriteWithAi, detectLanguage, hasAnyAi, readmeFromPrompt, summarizeDocument, writeReadmeWithAi } from './onDeviceAi'
 import WriteReadmeDialog from './components/WriteReadmeDialog'
-import { loadAiPrompts, normalizeAiPrompts } from './aiPrompts'
+import { loadAiPromptHistory, loadAiPrompts, normalizeAiPromptHistory, normalizeAiPrompts } from './aiPrompts'
+import { promptContextForDocument } from './aiPromptContext'
 import { detectSlash, editorCaretRect, expandSnippet, filterSlashCommands, textareaCaretRect } from './slashCommands'
 import { findMatches, replaceAllIn } from './findReplace'
 import { requestPersistentStorage, sharedItemToFiles, takeSharedItems } from './pwaIntegration'
@@ -1347,7 +1350,7 @@ function HighlightPicker({ position, onPick, onClose }) {
   )
 }
 
-function FormattingToolbar({ textareaRef, content, onChange, onOpenTable, onCreateFromTemplate, templates = MD_TEMPLATES, onManageTemplates, onFindReplace, onRefreshDisk, onWriteReadme, aiHidden, aiEditMode = false, aiBusy = false }) {
+function FormattingToolbar({ textareaRef, content, onChange, onOpenTable, onCreateFromTemplate, templates = MD_TEMPLATES, onManageTemplates, onFindReplace, onRefreshDisk, onWriteReadme, onAiSelection, aiHidden, aiEditMode = false, aiBusy = false }) {
   const [tplOpen, setTplOpen] = useState(false)
   const tplRef = useRef(null)
   const closeTemplates = useCallback(() => setTplOpen(false), [])
@@ -1440,6 +1443,11 @@ function FormattingToolbar({ textareaRef, content, onChange, onOpenTable, onCrea
         )}
         {onWriteReadme && (
           <button type="button" onClick={onWriteReadme} data-tip={aiHidden || !aiEditMode ? 'Write a README' : 'Edit current document with AI'} aria-label={aiHidden || !aiEditMode ? 'Write a README' : 'Edit current document with AI'} className={`fmt-btn fmt-btn-ai${aiBusy ? ' is-busy' : ''}`}>
+            <Sparkles size={13} />
+          </button>
+        )}
+        {onAiSelection && (
+          <button type="button" onClick={onAiSelection} data-tip="AI on selected text" aria-label="AI on selected text" className="fmt-btn fmt-btn-ai">
             <Sparkles size={13} />
           </button>
         )}
@@ -2792,12 +2800,19 @@ export default function App() {
     try { return { ...defaults, ...JSON.parse(localStorage.getItem('readme-app-settings') || '{}') } } catch { return defaults }
   })
   const [aiPrompts, setAiPrompts] = useState(loadAiPrompts)
+  const [aiPromptHistory, setAiPromptHistory] = useState(loadAiPromptHistory)
   const updateAiPrompts = useCallback(next => setAiPrompts(previous => {
     const normalized = normalizeAiPrompts(next)
     const oldById = new Map(previous.map(item => [item.id, item]))
     return normalized.map(item => JSON.stringify({ ...item, updatedAt: undefined }) === JSON.stringify({ ...(oldById.get(item.id) || {}), updatedAt: undefined })
       ? item
       : { ...item, updatedAt: Date.now() })
+  }), [])
+  const updateAiPromptHistory = useCallback(next => setAiPromptHistory(normalizeAiPromptHistory(next)), [])
+  const recordAiPromptUse = useCallback(({ action, promptId, name, text = '', variant = '' }) => setAiPromptHistory(previous => {
+    const existing = previous.find(item => item.action === action && item.promptId === promptId && item.text === text && item.variant === variant)
+    const entry = { id: existing?.id || `recent-${globalThis.crypto?.randomUUID?.() || Date.now().toString(36)}`, action, promptId, name, text, variant, at: Date.now(), favorite: existing?.favorite || false }
+    return normalizeAiPromptHistory([entry, ...previous.filter(item => item.id !== entry.id)])
   }), [])
   const updateAppSetting = useCallback((key, value) => setAppSettings(current => ({ ...current, [key]: value })), [])
   const [petPrefs, setPetPrefs] = useState(loadReadingPetPrefs)
@@ -2827,6 +2842,9 @@ export default function App() {
   useEffect(() => {
     try { localStorage.setItem('readme-ai-prompts', JSON.stringify(aiPrompts)) } catch { /* prompts remain available for this session */ }
   }, [aiPrompts])
+  useEffect(() => {
+    try { localStorage.setItem('readme-ai-prompt-history', JSON.stringify(aiPromptHistory)) } catch { /* history remains available for this session */ }
+  }, [aiPromptHistory])
   useLayoutEffect(() => { document.documentElement.classList.toggle('lite-mode', appSettings.lite) }, [appSettings.lite])
   const [settingsOpen, setSettingsOpen] = useState(null) // section id when open
   const [helpOpen, setHelpOpen] = useState(false)
@@ -3094,6 +3112,30 @@ export default function App() {
   const [writingStats, setWritingStats] = useState({})
   const [presenting, setPresenting] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
+  const [aiSelectionText, setAiSelectionText] = useState('')
+  const [aiSelectionRange, setAiSelectionRange] = useState(null)
+  const [aiSelectionOpen, setAiSelectionOpen] = useState(false)
+  const captureEditorSelection = useCallback(() => {
+    const textarea = textareaRef.current
+    if (textarea && typeof textarea.selectionStart === 'number' && typeof textarea.selectionEnd === 'number' && textarea.selectionEnd > textarea.selectionStart) {
+      return { text: textarea.value.slice(textarea.selectionStart, textarea.selectionEnd), from: textarea.selectionStart, to: textarea.selectionEnd, fileId: activeFileId }
+    }
+    return null
+  }, [activeFileId])
+  const readSelectedText = useCallback(() => captureEditorSelection()?.text.trim() || window.getSelection?.()?.toString().trim() || '', [captureEditorSelection])
+  const openAiTools = useCallback(initialTab => {
+    const selection = captureEditorSelection()
+    setAiSelectionText(selection?.text.trim() || window.getSelection?.()?.toString().trim() || '')
+    setAiSelectionRange(selection)
+    setAiOpen(initialTab ?? true)
+  }, [captureEditorSelection])
+  const openAiSelection = useCallback(() => {
+    const selection = captureEditorSelection()
+    if (!selection?.text.trim()) { setToast({ message: 'Select some text in the editor first.', tone: 'info' }); return }
+    setAiSelectionText(selection.text)
+    setAiSelectionRange(selection)
+    setAiSelectionOpen(true)
+  }, [captureEditorSelection])
   // The last writing review, kept per document while its text is unchanged.
   const aiReviewRef = useRef(null)
   const [aiSupported] = useState(() => hasAnyAi())
@@ -4943,15 +4985,16 @@ export default function App() {
 
   // ── Write a README from a description ───────────────────────
   const [writeReadmeOpen, setWriteReadmeOpen] = useState(false)
+  const [aiEditPreview, setAiEditPreview] = useState(null)
   const [readmeDialogMode, setReadmeDialogMode] = useState('write')
-  const openReadmeDialog = useCallback((mode = 'write') => { setReadmeDialogMode(mode); setWriteReadmeOpen(true) }, [])
+  const openReadmeDialog = useCallback((mode = 'write') => { setAiSelectionText(readSelectedText()); setReadmeDialogMode(mode); setWriteReadmeOpen(true) }, [readSelectedText])
   const [dailyNotesOpen, setDailyNotesOpen] = useState(false)
   const [readmeWriting, setReadmeWriting] = useState(null) // { fileId, preparing, progress }
   const readmeAbortRef = useRef(null)
   const readmeQuickRef = useRef(false) // "Use quick version": skip the AI and use the generator
   const [aiWriterSupported] = useState(() => canWriteWithAi())
   const aiWriter = aiWriterSupported && !hideAi
-  const handleWriteReadme = useCallback(async ({ prompt, options, customInstructions = '', folder = '', fileName: requestedFileName = 'README.md' }) => {
+  const handleWriteReadme = useCallback(async ({ prompt, options, customInstructions = '', promptId, promptName, folder = '', fileName: requestedFileName = 'README.md' }) => {
     readmeAbortRef.current?.abort()
     const controller = new AbortController()
     readmeAbortRef.current = controller
@@ -5004,6 +5047,7 @@ export default function App() {
             clearTimeout(timer)
             setReadmeWriting(current => current && { ...current, ai: false, preparing: false, progress: null })
             await reveal(readmeFromPrompt(prompt, options), new AbortController().signal)
+            recordAiPromptUse({ action: 'write', promptId, name: promptName, text: prompt })
             setToast({ message: 'README ready — edit it like any other file.', tone: 'success' })
             return
           }
@@ -5015,7 +5059,10 @@ export default function App() {
       } else {
         await reveal(readmeFromPrompt(prompt, options))
       }
-      if (!controller.signal.aborted) setToast({ message: 'README ready — edit it like any other file.', tone: 'success' })
+      if (!controller.signal.aborted) {
+        recordAiPromptUse({ action: 'write', promptId, name: promptName, text: prompt })
+        setToast({ message: 'README ready — edit it like any other file.', tone: 'success' })
+      }
     } catch {
       clearTimeout(timer)
       if (pending) write(pending)
@@ -5024,8 +5071,8 @@ export default function App() {
       if (readmeAbortRef.current === controller) readmeAbortRef.current = null
       setReadmeWriting(current => (current?.fileId === id ? null : current))
     }
-  }, [aiWriter, markWorkspaceEdit, view, closedFiles])
-  const handleEditDocumentWithAi = useCallback(async ({ prompt, options, customInstructions = '' }) => {
+  }, [aiWriter, markWorkspaceEdit, view, closedFiles, recordAiPromptUse])
+  const handleEditDocumentWithAi = useCallback(async ({ prompt, options, customInstructions = '', promptId, promptName }) => {
     if (!activeFile || !aiWriter) return
     const target = activeFile
     if (target.viewOnly && !viewFileEdits.has(target.id) && !(await requestViewFileEdit(target))) return
@@ -5044,12 +5091,12 @@ export default function App() {
       })
       if (controller.signal.aborted) return
       const content = revised.trim() ? `${revised.trim()}\n` : original
+      recordAiPromptUse({ action: 'edit', promptId, name: promptName, text: prompt })
       if (content !== original) {
-        await takeSnapshot(target.id, original, 'Before AI edit')
-        markWorkspaceEdit()
-        setFiles(prev => prev.map(file => file.id === target.id ? { ...file, content } : file))
+        setAiEditPreview({ fileId: target.id, fileName: target.name, original, revised: content })
+      } else {
+        setToast({ message: 'The AI edit did not change this document.', tone: 'info' })
       }
-      setToast({ message: 'AI edit applied. Your original version is in document history.', tone: 'success' })
     } catch (error) {
       if (error?.name !== 'AbortError') setToast({ message: 'The on-device AI could not edit this document. Your original content is unchanged.', tone: 'warning', duration: 6000 })
       else setToast({ message: 'AI edit stopped. Your original content is unchanged.', tone: 'info' })
@@ -5057,7 +5104,42 @@ export default function App() {
       if (readmeAbortRef.current === controller) readmeAbortRef.current = null
       setReadmeWriting(current => (current?.fileId === target.id ? null : current))
     }
-  }, [activeFile, aiWriter, viewFileEdits, requestViewFileEdit, takeSnapshot, markWorkspaceEdit])
+  }, [activeFile, aiWriter, viewFileEdits, requestViewFileEdit, recordAiPromptUse])
+  const applyAiEditPreview = useCallback(async text => {
+    if (!aiEditPreview) return
+    const current = files.find(file => file.id === aiEditPreview.fileId)
+    setAiEditPreview(null)
+    if (!current || current.content !== aiEditPreview.original) {
+      setToast({ message: 'The document changed while the AI preview was open. The edit was not applied; run it again against the latest text.', tone: 'warning', duration: 6000 })
+      return
+    }
+    if (text === current.content) {
+      setToast({ message: 'Kept the original document unchanged.', tone: 'info' })
+      return
+    }
+    await takeSnapshot(current.id, current.content, 'Before AI edit')
+    markWorkspaceEdit()
+    setFiles(previous => previous.map(file => file.id === current.id ? { ...file, content: text } : file))
+    setToast({ message: 'Selected AI changes applied. The original is in document history.', tone: 'success' })
+  }, [aiEditPreview, files, takeSnapshot, markWorkspaceEdit])
+  const applyAiSelection = useCallback(async (replacement, range, originalSelection) => {
+    setAiSelectionOpen(false)
+    const file = files.find(item => item.id === range?.fileId)
+    if (!file || typeof range?.from !== 'number' || file.content.slice(range.from, range.to) !== originalSelection) {
+      setToast({ message: 'The selected passage changed while AI was working. Nothing was replaced; select the text again and retry.', tone: 'warning', duration: 6000 })
+      return
+    }
+    if (file.viewOnly && !(await requestViewFileEdit(file))) return
+    const next = `${file.content.slice(0, range.from)}${replacement}${file.content.slice(range.to)}`
+    await takeSnapshot(file.id, file.content, 'Before AI selection edit')
+    markWorkspaceEdit()
+    if (file.id === activeFileId && textareaRef.current) {
+      applyTextareaEdit(textareaRef.current, { from: range.from, to: range.to, text: replacement, cursor: range.from + replacement.length })
+    } else {
+      setFiles(previous => previous.map(item => item.id === file.id ? { ...item, content: next } : item))
+    }
+    setToast({ message: 'AI replacement applied to the selected text. Undo to restore the original.', tone: 'success' })
+  }, [files, activeFileId, requestViewFileEdit, takeSnapshot, markWorkspaceEdit])
   useEffect(() => () => readmeAbortRef.current?.abort(), [])
 
   // ── Backup / restore ─────────────────────────────────────────
@@ -5785,7 +5867,8 @@ export default function App() {
     sectionBookmarks,
     itemOrder,
     aiPrompts,
-  }), [dashboards, dailyNotes, annotations, emptyFolders, customTemplates, readingBookmarks, sectionBookmarks, itemOrder, aiPrompts])
+    aiPromptHistory,
+  }), [dashboards, dailyNotes, annotations, emptyFolders, customTemplates, readingBookmarks, sectionBookmarks, itemOrder, aiPrompts, aiPromptHistory])
   workspaceSyncDataRef.current = workspaceSyncData
   applyWorkspaceSyncDataRef.current = data => {
     dashboardsRef.current = data.dashboards
@@ -5801,6 +5884,7 @@ export default function App() {
     setSectionBookmarks(data.sectionBookmarks)
     setItemOrder(data.itemOrder)
     setAiPrompts(normalizeAiPrompts(data.aiPrompts))
+    setAiPromptHistory(normalizeAiPromptHistory(data.aiPromptHistory))
   }
   // Drag-and-drop order, shared by the Files panel and the Library. A drop reorders what was
   // shown (`displayed`, in on-screen order); those keys then come first in the saved order and
@@ -6733,8 +6817,8 @@ ${fontCss}
     ...(activeFile ? [{ id: 'find-replace', label: 'Find & replace in editor', hint: shortcut('F', { alt: true }), icon: Replace, run: () => { setFindOpen(true); setFindKey(k => k + 1) } }] : []),
     ...(activeFile && canSummarize ? [{ id: 'summarize', label: 'Summarize this document', hint: 'On-device', icon: ScrollText, run: toggleSummary }] : []),
     ...(activeFile && !hideAi ? [
-      { id: 'ai-tools', label: 'AI tools: summarize, translate, proofread, review…', hint: aiAvailable ? 'On-device' : 'Not supported here', icon: Sparkles, run: () => setAiOpen(true) },
-      { id: 'ai-review', label: 'Review writing (AI)', hint: 'AI · On-device', icon: ScrollText, run: () => setAiOpen('review') },
+      { id: 'ai-tools', label: 'AI tools: summarize, translate, proofread, review…', hint: aiAvailable ? 'On-device' : 'Not supported here', icon: Sparkles, run: () => openAiTools(true) },
+      { id: 'ai-review', label: 'Review writing (AI)', hint: 'AI · On-device', icon: ScrollText, run: () => openAiTools('review') },
     ] : []),
     ...(activeFile ? [{ id: 'present', label: 'Present as slides', hint: 'Reader', icon: Presentation, run: () => openPresentation() }] : []),
     { id: 'file-tree', label: fileTreeOpen ? 'Hide file tree' : 'Show file tree', hint: 'Files', icon: FolderTree, run: () => setFileTreeOpen(open => !open) },
@@ -6773,7 +6857,7 @@ ${fontCss}
     ] : []),
   ], [
     handleNewFile, appInstall.status, handleInstallApp, previewEditOn, activeFileId, startTour, handleOpenDiskFiles, handleImportUrl, readerPrefs.width, highContrast, theme, isDark, refreshDiskFile,
-    toggleTheme, toggleHighContrast, syncScroll, activeFile, files.length, view, handleDownload, openReadmeDialog,
+    toggleTheme, toggleHighContrast, syncScroll, activeFile, files.length, view, handleDownload, openReadmeDialog, openAiTools,
     handleExportHtml, handleExportConfluence, handleCopyConfluence, handleExportSlides, openTableEditor, openPdfDialog, handleExportDocx, handleCopyShareLink, handleExportZip, canReopen, handleReopenClosed, handleTogglePin, handleCloseOthers,
     headings.length, focusSection, exitSectionFocus, startSectionFocus, content, handleFormatTables, openRecovery,
     openHistory, takeSnapshot, handleBackup, fileTreeOpen, aiAvailable, canSummarize, toggleSummary, aiWriter, hideAi, appSettings.extraThemes, activeFont.label, cycleDocFont, handleSaveInPlace, isFullscreen, keepAwake, toggleFullscreen, openPresentation,
@@ -7074,6 +7158,7 @@ ${fontCss}
                 onFindReplace={() => { setFindOpen(true); setFindKey(k => k + 1) }}
                 onRefreshDisk={activeFile.diskHandle || diskHandlesRef.current.has(activeFile.id) ? () => refreshDiskFile(activeFile.id) : undefined}
                 onWriteReadme={() => openReadmeDialog(activeFile ? 'edit' : 'write')}
+                onAiSelection={aiWriter ? openAiSelection : undefined}
                 aiEditMode={Boolean(activeFile && aiWriter)}
                 aiHidden={hideAi}
                 aiBusy={Boolean(readmeWriting)}
@@ -7561,7 +7646,7 @@ ${fontCss}
                   {markdownBody.trim() && !hideAi && (
                     <button
                       type="button"
-                      onClick={() => setAiOpen(true)}
+                      onClick={() => openAiTools(true)}
                       data-tooltip="On-device AI: summarize, translate, proofread"
                       aria-label="AI tools"
                       data-tour="ai"
@@ -8182,6 +8267,9 @@ ${fontCss}
           fileName={activeFile.name}
           markdown={content}
           aiPrompts={aiPrompts}
+          promptHistory={aiPromptHistory}
+          promptContext={promptContextForDocument({ title: activeFile.name.split('/').pop(), selectedText: aiSelectionText, content })}
+          onPromptUse={recordAiPromptUse}
           initialTab={typeof aiOpen === 'string' ? aiOpen : undefined}
           savedReview={aiReviewRef.current?.fileId === activeFile.id && aiReviewRef.current.content === content ? aiReviewRef.current.review : null}
           onReviewChange={review => { aiReviewRef.current = review ? { fileId: activeFile.id, content, review } : null }}
@@ -8236,6 +8324,8 @@ ${fontCss}
           onChange={updateAppSetting}
           aiPrompts={aiPrompts}
           onAiPromptsChange={updateAiPrompts}
+          aiPromptHistory={aiPromptHistory}
+          onAiPromptHistoryChange={updateAiPromptHistory}
           fileCount={files.length}
           onBackup={handleBackup}
           onRestore={() => restoreInputRef.current?.click()}
@@ -8294,10 +8384,16 @@ ${fontCss}
       )}
 
       {writeReadmeOpen && (
-        <WriteReadmeDialog withAi={aiWriter} aiHidden={hideAi} document={activeFile} folders={documentFolders} aiPrompts={aiPrompts} initialMode={readmeDialogMode}
+        <WriteReadmeDialog withAi={aiWriter} aiHidden={hideAi} document={activeFile} folders={documentFolders} aiPrompts={aiPrompts} promptHistory={aiPromptHistory}
+          promptContext={promptContextForDocument({ title: activeFile?.name.split('/').pop() || '', selectedText: aiSelectionText, content: activeFile?.content || '' })} initialMode={readmeDialogMode}
           onGenerate={request => request.mode === 'edit' ? handleEditDocumentWithAi(request) : handleWriteReadme(request)}
           onClose={() => setWriteReadmeOpen(false)} />
       )}
+      {aiEditPreview && <AiEditPreviewDialog fileName={aiEditPreview.fileName} original={aiEditPreview.original} revised={aiEditPreview.revised}
+        onApply={applyAiEditPreview} onClose={() => setAiEditPreview(null)} />}
+      {aiSelectionOpen && activeFile && <AiSelectionDialog selectedText={aiSelectionText} promptRange={aiSelectionRange} prompts={aiPrompts} history={aiPromptHistory}
+        context={promptContextForDocument({ title: activeFile.name.split('/').pop(), selectedText: aiSelectionText, content })} onPromptUse={recordAiPromptUse}
+        onApply={applyAiSelection} onClose={() => setAiSelectionOpen(false)} />}
 
       {templatesOpen && (
         <TemplatesDialog

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { BookOpenText, Sparkles, Wand2, X } from '../icons'
 import PickerDropdown from './PickerDropdown'
 import { useDialogKeys } from '../useDialogKeys'
+import { materializeAiPrompt } from '../aiPromptContext'
 
 const WRITING_OPTIONS = {
   length: [
@@ -33,24 +34,26 @@ const WRITING_OPTIONS = {
 const DEFAULT_OPTIONS = { length: 'medium', tone: 'neutral', audience: 'general', documentType: 'auto' }
 
 /** Write a new Markdown document or revise the currently open one. */
-export default function WriteReadmeDialog({ withAi, aiHidden, document, folders = [], aiPrompts = [], initialMode = 'write', onGenerate, onClose }) {
+export default function WriteReadmeDialog({ withAi, aiHidden, document, folders = [], aiPrompts = [], promptHistory = [], promptContext = {}, initialMode = 'write', onGenerate, onClose }) {
   const [mode, setMode] = useState(initialMode === 'edit' && document && withAi ? 'edit' : 'write')
   const [prompt, setPrompt] = useState('')
   const [folder, setFolder] = useState('')
   const [fileName, setFileName] = useState('README.md')
   const [options, setOptions] = useState(DEFAULT_OPTIONS)
   const [promptId, setPromptId] = useState('')
+  const [historyId, setHistoryId] = useState('')
   const inputRef = useRef(null)
   const canEdit = Boolean(document && withAi)
   const promptAction = mode === 'edit' ? 'edit' : 'write'
   const availablePrompts = aiPrompts.filter(item => item.action === promptAction)
   const selectedPrompt = availablePrompts.find(item => item.id === promptId) || availablePrompts[0]
+  const recentPrompts = promptHistory.filter(item => item.action === promptAction)
   useDialogKeys(onClose, { focus: () => inputRef.current?.focus() })
 
   const submit = event => {
     event.preventDefault()
     if (mode === 'write' && (!prompt.trim() || !fileName.trim())) return
-    onGenerate({ mode, prompt: prompt.trim(), options, customInstructions: selectedPrompt?.instructions || '', folder, fileName })
+    onGenerate({ mode, prompt: prompt.trim(), options, customInstructions: materializeAiPrompt(selectedPrompt, promptContext), promptId: selectedPrompt?.id, promptName: selectedPrompt?.name, folder, fileName })
     onClose()
   }
   const updateOption = (key, value) => setOptions(current => ({ ...current, [key]: value }))
@@ -77,6 +80,14 @@ export default function WriteReadmeDialog({ withAi, aiHidden, document, folders 
               <span>AI prompt</span>
               <PickerDropdown value={selectedPrompt.id} options={availablePrompts.map(item => ({ value: item.id, label: item.name }))} onChange={setPromptId} label="AI prompt" className="write-readme-picker" />
               <small>Manage prompts in Settings → AI prompts.</small>
+            </label>}
+            {withAi && recentPrompts.length > 0 && <label className="write-readme-prompt-pick">
+              <span>Recent prompt</span>
+              <PickerDropdown value={historyId} options={[{ value: '', label: 'Choose a recent prompt…' }, ...recentPrompts.map(item => ({ value: item.id, label: item.text || item.name || 'Saved prompt' }))]} onChange={id => {
+                setHistoryId(id)
+                const item = recentPrompts.find(entry => entry.id === id)
+                if (item) { setPrompt(item.text); setPromptId(item.promptId) }
+              }} label="Recent prompt" className="write-readme-picker" />
             </label>}
             <label className="templates-field">
               <span>{mode === 'edit' ? 'What would you like changed? (optional)' : 'What should the document cover?'}</span>
